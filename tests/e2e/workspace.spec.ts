@@ -1,0 +1,125 @@
+import { expect, test } from '@playwright/test';
+
+test('walks through a sign error, hint, and verified correction', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Try an example' }).click();
+  await expect(page.getByText('Step 1 of 3')).toBeVisible();
+  await page.getByLabel('Mode', { exact: true }).selectOption('solve');
+  await page.getByLabel('Your next equation').fill('3x = 14 + 5');
+  await page.getByRole('button', { name: 'Check step' }).click();
+  await expect(page.getByText('CHECK THIS STEP', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Look at the sign/)).toBeVisible();
+  await expect(page.locator('.canvas rect[stroke="#e25068"]')).toHaveCount(1);
+  await page.getByLabel('Your next equation').fill('3x = 9');
+  await page.getByRole('button', { name: 'Check step' }).click();
+  await expect(page.getByText('STEP VERIFIED', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Show summary' }).click();
+  await expect(page.getByText('Verified steps: 1 · Corrections: 1')).toBeVisible();
+});
+
+test('plots the parabola and keeps the board when changing tutor language', async ({ page }) => {
+  await page.goto('/learn');
+  await page.getByRole('button', { name: /Parabola/ }).click();
+  await expect(page.getByRole('img', { name: 'Polynomial graph' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next step' }).click();
+  await expect(page.getByText('Step 2 of 2')).toBeVisible();
+  await page.getByLabel('Tutor language').selectOption('fr');
+  await expect(page.getByText(/sommet est à mi-chemin/)).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Polynomial graph' })).toBeVisible();
+});
+
+test('renders and draws on a narrow viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.goto('/learn');
+  const board = page.locator('.canvas');
+  await board.scrollIntoViewIfNeeded();
+  const box = await board.boundingBox();
+  if (!box) throw new Error('Board unavailable');
+  await page.mouse.move(box.x + 45, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 110, box.y + 115, { steps: 8 });
+  await page.mouse.up();
+  await expect(board.locator('polyline')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(board.locator('polyline')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(board.locator('polyline')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('serves deterministic verification and guards token minting', async ({ request }) => {
+  const verified = await request.post('/api/verify', { data: { before: '3x = 9', after: 'x = 3' } });
+  expect(verified.status()).toBe(200);
+  expect(await verified.json()).toMatchObject({ verdict: 'correct' });
+  expect((await request.post('/api/verify', { data: { before: 'x = 1' } })).status()).toBe(400);
+  expect([401, 503]).toContain((await request.post('/api/realtime', { data: {} })).status());
+});
+
+test('confirms a mocked handwriting result and ignores an older response after new ink', async ({ page }) => {
+  let releaseStale: () => void = () => {};
+  let reportStarted: () => void = () => {};
+  const started = new Promise<void>(resolve => { reportStarted = resolve; });
+  const stale = new Promise<void>(resolve => { releaseStale = resolve; });
+  let requests = 0;
+  await page.route('**/api/observe', async route => {
+    const { revision } = route.request().postDataJSON();
+    const isFirst = ++requests === 1;
+    if (isFirst) { reportStarted(); await stale; }
+    await route.fulfill({ json: { kind: 'candidate', revision, transcription: isFirst ? '3x = 19' : '3x = 9', verification: { verdict: 'correct', reason: 'equivalent' } } });
+  });
+
+  await page.goto('/learn?demo=linear');
+  await page.getByLabel('Mode', { exact: true }).selectOption('solve');
+  await page.getByText('Live AI access', { exact: true }).click();
+  await page.getByLabel('Access code').fill('mock-code-only');
+  const board = page.locator('.canvas');
+  const box = await board.boundingBox();
+  if (!box) throw new Error('Board unavailable');
+  async function ink(offset: number) {
+    if (!box) return;
+    await page.mouse.move(box.x + 68 + offset, box.y + 105);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 123 + offset, box.y + 158, { steps: 10 });
+    await page.mouse.up();
+  }
+  await ink(0);
+  await page.getByRole('button', { name: 'Check ink' }).click();
+  await started;
+  await ink(60);
+  releaseStale();
+  await page.getByRole('button', { name: 'Check ink' }).click();
+  await expect(page.getByText('Does this match your writing?')).toBeVisible();
+  await expect(page.getByText('3x = 19', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('STEP VERIFIED', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await expect(page.getByText('STEP VERIFIED', { exact: true })).toBeVisible();
+});
+
+test('restores an explicitly saved lesson after a reload', async ({ page }) => {
+  await page.goto('/learn?demo=graph');
+  await page.getByRole('button', { name: 'Next step' }).click();
+  await page.getByText('Local session', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Session saved on this device.');
+  await page.goto('/learn');
+  await page.getByText('Local session', { exact: true }).click();
+  await page.getByRole('button', { name: 'Restore', exact: true }).click();
+  await expect(page.getByText('Step 2 of 2')).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Polynomial graph' })).toBeVisible();
+});
+
+test('uses the text tutor after a mocked microphone denial', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => { throw new DOMException('Denied', 'NotAllowedError'); } });
+  });
+  await page.route('**/api/realtime', route => route.fulfill({ json: { secret: 'ek_mock', model: 'gpt-realtime' } }));
+  await page.route('**/api/tutor', route => route.fulfill({ json: { reply: 'Think of the equation as a balance: apply the same operation to both sides.' } }));
+  await page.goto('/learn?demo=linear');
+  await page.getByText('Live AI access', { exact: true }).click();
+  await page.getByLabel('Access code').fill('mock-code-only');
+  await page.getByRole('button', { name: 'Connect voice' }).click();
+  await expect(page.getByRole('status')).toContainText('Microphone access was denied');
+  await page.getByLabel('Ask a question').fill('Why both sides?');
+  await page.getByRole('button', { name: 'Send question' }).click();
+  await expect(page.getByRole('list', { name: 'Conversation' })).toContainText('Think of the equation as a balance');
+});

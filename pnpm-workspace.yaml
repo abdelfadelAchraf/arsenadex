@@ -1,0 +1,6 @@
+minimumReleaseAgeExclude:
+  - '@openai/agents-core@0.23.0'
+  - '@openai/agents-openai@0.23.0'
+  - '@openai/agents-realtime@0.23.0'
+  - '@openai/agents@0.23.0'
+  - openai@7.66.0
