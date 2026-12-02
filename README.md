@@ -1,8 +1,8 @@
 # BoardIQ
 
-**See it. Understand it. Solve it.**
+**Make it click.**
 
-BoardIQ is a shared mathematics whiteboard with progressive lessons, step checking, graphs, and an OpenAI-powered voice tutor. Its two core modes are Teach Me and Solve With Me.
+BoardIQ is a shared whiteboard tutor for adults studying math, coding, English grammar, and French grammar. Its two core modes are Teach Me and Solve With Me. The tutor can add a short diagram, timeline, or side-by-side comparison when a visual helps.
 
 ## Run locally
 
@@ -15,9 +15,13 @@ pnpm dev
 
 Open the printed localhost URL. Choose the linear example, select Solve With Me, and enter `3x = 14 + 5` followed by `3x = 9`. The first should receive a sign hint and the second should verify. The parabola example shows the roots and vertex. These built-in examples and exact linear checking run without an API key.
 
+Every subject has guided examples that work offline. Try tracing a loop or conditional, choosing an English tense or verb, or practicing French past tenses and adjective agreement. Guided practice explains errors and lets the learner retry. Coding snippets are teaching examples and run as text only.
+
 On a machine without a pnpm executable, run `npm exec --yes --package=pnpm@12.25.1 -- pnpm install --frozen-lockfile`, then `npm run dev`.
 
-For live AI, use .env.example to set private environment variables and restart. Set an OpenAI key and a random access code of at least 12 characters. Enter that code under **Live AI access**. Use it for voice, live exercise analysis, handwriting, and text dialogue.
+For live AI, set `OPENAI_API_KEY` and a random `BOARDIQ_ACCESS_CODE` of at least 12 characters in an ignored `.env.local` file, then restart. Enter the access code under **Live AI access**. Live conversation needs an enabled Realtime voice model. **Read aloud** uses the browser’s speech engine to read the current note.
+
+The default text and vision model is `gpt-6-luna`. If your OpenAI project uses a different compatible model, set `OPENAI_REASONING_MODEL`, `OPENAI_VISION_MODEL`, and `OPENAI_OBSERVER_MODEL` for that project. [Model capabilities](https://developers.openai.com/api/docs/models/gpt-6-luna)
 
 ## Verification
 

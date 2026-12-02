@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Graph } from './lesson';
+import { diagramSchema, validDiagram, type Diagram } from './subjects';
 
 export const width = 900;
 export const height = 620;
@@ -11,6 +12,7 @@ export type Element = { id: string; owner: 'tutor' | 'student' | 'system' } & (
   | { kind: 'text' | 'equation'; position: Point; text: string }
   | { kind: 'shape'; shape: Shape; start: Point; end: Point }
   | { kind: 'graph'; graph: Graph }
+  | { kind: 'diagram'; diagram: Diagram }
   | { kind: 'highlight' | 'error'; target: string }
 );
 
@@ -22,6 +24,7 @@ const elementSchema = z.discriminatedUnion('kind', [
   elementIdentity.extend({ kind: z.enum(['text', 'equation']), position: pointSchema, text: z.string().max(240) }),
   elementIdentity.extend({ kind: z.literal('shape'), shape: shapeSchema, start: pointSchema, end: pointSchema }),
   elementIdentity.extend({ kind: z.literal('graph'), graph: z.object({ a: z.number().min(-100).max(100), b: z.number().min(-100).max(100), c: z.number().min(-100).max(100) }) }),
+  elementIdentity.extend({ kind: z.literal('diagram'), diagram: diagramSchema.refine(validDiagram) }),
   elementIdentity.extend({ kind: z.enum(['highlight', 'error']), target: z.string().max(180) }),
 ]);
 export const boardSchema = z.object({

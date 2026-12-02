@@ -1,16 +1,28 @@
 import { z } from 'zod';
 import { isolateLinear, solveLinear, verifyStep } from './math';
+import { diagramSchema, subjectSchema, validDiagram } from './subjects';
 
 export const languageSchema = z.enum(['en', 'fr', 'ary']);
 export type Language = z.infer<typeof languageSchema>;
 export const modeSchema = z.enum(['teach', 'solve']);
 export type Mode = z.infer<typeof modeSchema>;
 
-export const lessonSchema = z.object({
+export const practiceSchema = z.object({
+  question: z.string(), choices: z.array(z.string()), answer: z.number().int(), hint: z.string(), explanation: z.string(),
+});
+const segmentSchema = z.object({ equation: z.string(), explanation: z.string() });
+const baseLessonSchema = z.object({
   problem: z.string(), topic: z.string(),
   equation: z.string().nullable(),
-  segments: z.array(z.object({ equation: z.string(), explanation: z.string() })),
   graph: z.object({ a: z.number(), b: z.number(), c: z.number() }).nullable(),
+});
+export const lessonSchema = baseLessonSchema.extend({
+  subject: subjectSchema.optional(), practice: practiceSchema.nullable().optional(),
+  segments: z.array(segmentSchema.extend({ diagram: diagramSchema.nullable().optional() })),
+});
+export const liveLessonSchema = baseLessonSchema.extend({
+  subject: subjectSchema, practice: practiceSchema.nullable(),
+  segments: z.array(segmentSchema.extend({ diagram: diagramSchema.nullable() })),
 });
 export type Lesson = z.infer<typeof lessonSchema>;
 export type Graph = NonNullable<Lesson['graph']>;
@@ -53,10 +65,17 @@ export function localLesson(input: string, language: Language): Lesson | null {
 }
 
 export function validateLesson(lesson: Lesson) {
-  if (!lesson.problem.trim() || lesson.problem.length > 500 || lesson.segments.length < 1 || lesson.segments.length > 8) return false;
+  if (!lesson.problem.trim() || lesson.problem.length > 500 || !lesson.topic.trim() || lesson.topic.length > 80 || lesson.segments.length < 1 || lesson.segments.length > 8) return false;
+  if (lesson.subject && lesson.subject !== 'math' && (lesson.equation !== null || lesson.graph !== null || !lesson.practice)) return false;
   if (lesson.graph && Object.values(lesson.graph).some(value => !Number.isFinite(value) || Math.abs(value) > 100)) return false;
   if (lesson.equation !== null && solveLinear(lesson.equation) === null) return false;
-  return lesson.segments.every(step => step.equation.length <= 240 && step.explanation.length <= 1000 &&
+  const practice = lesson.practice;
+  if (practice && (!practice.question.trim() || practice.question.length > 260 || practice.choices.length < 2 ||
+    practice.choices.length > 4 || new Set(practice.choices.map(choice => choice.trim())).size !== practice.choices.length ||
+    practice.choices.some(choice => !choice.trim() || choice.length > 110) || practice.answer < 0 || practice.answer >= practice.choices.length ||
+    !practice.hint.trim() || practice.hint.length > 400 || !practice.explanation.trim() || practice.explanation.length > 600)) return false;
+  return lesson.segments.every(step => step.equation.trim() && step.equation.length <= 240 && step.explanation.trim() && step.explanation.length <= 1000 &&
+    (!step.diagram || validDiagram(step.diagram)) &&
     (!lesson.equation || verifyStep(lesson.equation, step.equation).verdict === 'correct'));
 }
 

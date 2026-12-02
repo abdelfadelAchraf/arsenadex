@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import { boardSchema } from '@/domain/board';
 import { languageSchema, lessonSchema, modeSchema } from '@/domain/lesson';
+import { subjectSchema } from '@/domain/subjects';
 
 const snapshotSchema = z.object({
   board: boardSchema, lesson: lessonSchema.nullable(), mode: modeSchema, language: languageSchema,
   segment: z.number().int().min(-1).max(7), source: z.enum(['local', 'live']).nullable(),
   caption: z.string().max(2000), previousStep: z.string().max(240).nullable(),
+  subject: subjectSchema.optional(),
+  progress: z.object({ attempts: z.number().int().min(0).max(3).nullable(), verified: z.number().int().nonnegative(), corrections: z.number().int().nonnegative() }).optional(),
 });
 type Snapshot = z.infer<typeof snapshotSchema>;
 

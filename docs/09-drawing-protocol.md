@@ -10,6 +10,7 @@ Tool definitions use Zod inputs. The wrapper returns a short outcome string and 
 | draw_line | `{"start":{"x":40,"y":80},"end":{"x":80,"y":105}}` | Add a line. |
 | draw_arrow | Same point schema as draw_line | Add a directed line. |
 | draw_shape | Endpoints plus `"shape":"triangle"` | Add an allowed shape. |
+| draw_diagram | `{"kind":"flow","title":"Trace a value","labels":["Read input","Update total"]}` | Add a bounded flow, timeline, or contrast. |
 | plot_function | `{"a":1,"b":-4,"c":3}` | Add a bounded graph when none exists. |
 | highlight_element | `{"id":"lesson-0"}` | Highlight an existing element. |
 | annotate_error | `{"id":"step-id"}` | Only mark a previously verified error. |

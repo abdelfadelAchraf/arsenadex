@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { dispatch, emptyBoard, type Element } from '../../src/domain/board';
 import { localLesson, validateLesson } from '../../src/domain/lesson';
+import { exampleIds, exampleLesson, examples, offlineLesson } from '../../src/domain/examples';
 import { solveLinear, verifyStep } from '../../src/domain/math';
+
+describe('subject lessons and visual aids', () => {
+  it.each(exampleIds)('validates offline example %s', id => {
+    const lesson = exampleLesson(id, 'en');
+    expect(lesson && validateLesson(lesson)).toBe(true);
+    expect(offlineLesson(examples[id].prompt, 'en', examples[id].subject)).toEqual(lesson);
+  });
+
+  it('keeps authored subject practice separate from exact equation checking', () => {
+    const lesson = exampleLesson('loop', 'en');
+    if (!lesson?.practice) throw new Error('Missing practice');
+    expect(lesson.equation).toBeNull();
+    expect(lesson.practice.choices[lesson.practice.answer]).toBe('6');
+    expect(validateLesson({ ...lesson, practice: { ...lesson.practice, answer: 99 } })).toBe(false);
+    expect(offlineLesson(examples.loop.prompt, 'en', 'english')).toBeNull();
+  });
+
+  it('rejects an invalid tutor diagram at the dispatcher boundary', () => {
+    expect(dispatch(emptyBoard, { type: 'add', elements: [
+      { id: 'diagram', owner: 'tutor', kind: 'diagram', diagram: { kind: 'contrast', title: 'Compare', labels: ['Only one option'] } },
+    ] }, 'tutor')).toBe(emptyBoard);
+  });
+});
 
 describe('mathematics', () => {
   it.each([

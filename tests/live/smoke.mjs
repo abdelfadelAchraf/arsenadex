@@ -33,6 +33,23 @@ if (!BOARDIQ_SMOKE_URL || !BOARDIQ_ACCESS_CODE) {
   });
   assert(typeof reply.reply === 'string' && reply.reply.length > 0);
 
+  for (const [subject, language, value] of [
+    ['coding', 'en', 'Explain how a running total changes when iterating over [4, 7, 8].'],
+    ['english', 'en', 'Explain the difference between since Monday and for two days.'],
+    ['french', 'fr', 'Explique la différence entre « ce » et « se » avec deux exemples.'],
+  ]) {
+    const analysis = await check('analyze', { subject, language, source: { kind: 'text', value } });
+    assert.equal(analysis.kind, 'lesson', `${subject} should generate a lesson`);
+    assert.equal(analysis.lesson.subject, subject);
+    assert(analysis.lesson.segments.length > 0 && analysis.lesson.practice?.choices.length >= 2, `${subject} should include practice`);
+  }
+
+  const illustrated = await check('tutor', {
+    subject: 'coding', question: 'Please draw a three-stage flow diagram showing input, processing, and output.',
+    problem: null, mode: 'teach', language: 'en', history: [],
+  });
+  assert(illustrated.diagram?.labels.length >= 2, 'Expected a structured tutor diagram for an explicit request');
+
   const supports = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.webp': 'webp' };
   async function image(path) {
     const type = supports[extname(path).toLowerCase()];

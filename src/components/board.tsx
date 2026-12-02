@@ -4,6 +4,7 @@ import katex from 'katex';
 import { useRef, useState, type PointerEvent } from 'react';
 import { height, width, type Board, type Element, type Point, type Shape } from '@/domain/board';
 import type { Graph } from '@/domain/lesson';
+import type { Diagram } from '@/domain/subjects';
 
 export type DrawingTool = 'pointer' | 'pen' | Shape;
 
@@ -50,6 +51,26 @@ function DrawShape({ shape, start, end }: { shape: Shape; start: Point; end: Poi
   return <ellipse cx={left + w / 2} cy={top + h / 2} rx={shape === 'circle' ? Math.min(w, h) / 2 : w / 2} ry={shape === 'circle' ? Math.min(w, h) / 2 : h / 2} {...props} />;
 }
 
+function TutorDiagram({ diagram }: { diagram: Diagram }) {
+  const { title, labels, kind } = diagram;
+  const labelBox = (label: string, index: number) => {
+    const top = 154 + 77 * index;
+    const text = kind === 'contrast' ? ['A', 'B'][index] : String(index + 1);
+    return <g key={index}>
+      <rect x="492" y={top} width="325" height="49" rx="12" fill={index % 2 === 0 ? '#e6efe9' : '#f2ece0'} />
+      <circle cx="516" cy={top + 24} r="12" fill="#286653" />
+      <text x="516" y={top + 29} textAnchor="middle" fontSize="12" fontWeight="700" fill="white">{text}</text>
+      <text x="538" y={top + 30} fontSize="15" fill="#213e35">{label}</text>
+      {kind !== 'contrast' && index < labels.length - 1 && <path d={`M516 ${top + 53}v18m-5-5 5 5 5-5`} fill="none" stroke="#5c8c7c" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />}
+    </g>;
+  };
+  return <g role="img" aria-label={`${title}. ${labels.join('. ')}`}>
+    <rect x="470" y="91" width="370" height={labels.length === 3 ? 290 : 214} rx="20" fill="#fffdf8" stroke="#d8e0d5" />
+    <foreignObject x="492" y="111" width="325" height="42"><div className="diagram-title">{title}</div></foreignObject>
+    {labels.map(labelBox)}
+  </g>;
+}
+
 function Equation({ value }: { value: string }) {
   const display = value.replaceAll('²', '^{2}').replaceAll('−', '-').replaceAll('×', '\\times ').replaceAll('÷', '\\div ');
   try {
@@ -67,6 +88,7 @@ function bounds(element: Element) {
     return { x: x - 7, y: y - 7, w: Math.max(...element.points.map(point => point.x)) - x + 14, h: Math.max(...element.points.map(point => point.y)) - y + 14 };
   }
   if (element.kind === 'graph') return { x: 455, y: 83, w: 402, h: 322 };
+  if (element.kind === 'diagram') return { x: 467, y: 88, w: 376, h: element.diagram.labels.length === 3 ? 296 : 220 };
   if (element.kind === 'shape') return { x: Math.min(element.start.x, element.end.x) - 6, y: Math.min(element.start.y, element.end.y) - 6, w: Math.abs(element.end.x - element.start.x) + 12, h: Math.abs(element.end.y - element.start.y) + 12 };
   return null;
 }
@@ -112,6 +134,7 @@ export function Whiteboard({ board, tool, onDraw, onSelect, selected, zoom, onEd
     onPointerCancel={() => { active.current = null; setDraft([]); }}>
     <defs><marker id="arrow-tip" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#314ee8" /></marker></defs>
     {board.elements.map(element => {
+      if (element.kind === 'diagram' && element !== board.elements.findLast(item => item.kind === 'diagram')) return null;
       const frame = bounds(element);
       if ('target' in element) {
         const target = board.elements.find(item => item.id === element.target);
@@ -120,10 +143,11 @@ export function Whiteboard({ board, tool, onDraw, onSelect, selected, zoom, onEd
       }
       return <g key={element.id} className={element.owner === 'tutor' ? 'board-reveal' : undefined} onClick={() => tool === 'pointer' && onSelect(element.id)}>
         {selected === element.id && frame && <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} fill="#eaf0ff" stroke="#4661e9" strokeDasharray="5 3" rx="7" />}
-        {'position' in element && <foreignObject x={element.position.x} y={element.position.y} width="415" height="44"><div className={`board-label ${element.owner}`}>{element.kind === 'equation' ? <Equation value={element.text} /> : element.text}</div></foreignObject>}
+        {'position' in element && <foreignObject x={element.position.x} y={element.position.y} width="415" height="49"><div className={`board-label ${element.owner} ${element.kind}`}>{element.kind === 'equation' ? <Equation value={element.text} /> : element.text}</div></foreignObject>}
         {element.kind === 'stroke' && <polyline points={path(element.points)} fill="none" stroke="#162546" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
         {element.kind === 'shape' && <DrawShape {...element} />}
         {element.kind === 'graph' && <GraphPlot graph={element.graph} />}
+        {element.kind === 'diagram' && <TutorDiagram diagram={element.diagram} />}
       </g>;
     })}
     {draft.length > 0 && (tool === 'pen' ? <polyline points={path(draft)} fill="none" stroke="#162546" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />

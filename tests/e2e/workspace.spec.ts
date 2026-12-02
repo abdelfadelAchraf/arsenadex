@@ -1,8 +1,79 @@
 import { expect, test } from '@playwright/test';
 
+test('takes a learner from the coding track through a visual walkthrough, hint, and retry', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: /Coding Trace values/ }).click();
+  await expect(page.getByRole('button', { name: 'Coding', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('img', { name: /One pass through the loop/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Next step' }).click();
+  await expect(page.getByRole('img', { name: /Trace the running total/ })).toBeVisible();
+  await page.getByRole('radio', { name: '4', exact: true }).check();
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(page.getByText(/Use just the first two passes/)).toBeVisible();
+  await page.getByRole('radio', { name: '6', exact: true }).check();
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(page.getByText(/making the total 6/)).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('link', { name: 'Change lesson' })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'After 4 → 6' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('opens both grammar subjects and preserves the pasted French text', async ({ page }) => {
+  await page.goto('/learn?demo=perfect');
+  await expect(page.getByRole('img', { name: /A finished time in the past/ })).toBeVisible();
+  await page.getByLabel('Mode', { exact: true }).selectOption('solve');
+  await page.getByRole('radio', { name: 'I sent the invoice last Friday.' }).check();
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(page.getByText(/so “I sent” fits/)).toBeVisible();
+  await page.getByRole('button', { name: 'French grammar', exact: true }).click();
+  await page.getByRole('button', { name: /Imparfait et passé composé/ }).click();
+  await expect(page.getByRole('img', { name: /Le décor et l’événement/ })).toBeVisible();
+  await page.getByRole('radio', { name: 'lisais', exact: true }).check();
+  await page.getByRole('button', { name: 'Check answer' }).click();
+  await expect(page.getByText(/La lecture était en cours/)).toBeVisible();
+});
+
+test('routes a text question to the selected subject and draws a mocked tutor diagram only when supplied', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/tutor', route => {
+    expect(route.request().postDataJSON().subject).toBe('coding');
+    requests++;
+    return route.fulfill({ json: requests === 1 ? { reply: 'Try tracing a single value.', diagram: null } : {
+      reply: 'Follow each event in order.', diagram: { kind: 'flow', title: 'How a value moves', labels: ['Read input', 'Update total'] },
+    } });
+  });
+  await page.goto('/learn?subject=coding');
+  await page.getByText('Live AI access', { exact: true }).click();
+  await page.getByLabel('Access code').fill('mock-code-only');
+  await page.getByLabel('Ask a question').fill('How do I start?');
+  await page.getByRole('button', { name: 'Send question' }).click();
+  await expect(page.getByRole('list', { name: 'Conversation' })).toContainText('Try tracing a single value.');
+  await expect(page.getByRole('img', { name: /How a value moves/ })).toHaveCount(0);
+  await page.getByLabel('Ask a question').fill('Can you draw the flow?');
+  await page.getByRole('button', { name: 'Send question' }).click();
+  await expect(page.getByRole('img', { name: /How a value moves/ })).toBeVisible();
+});
+
+test('reads a guided French note with the browser speech engine and can stop it', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window.speechSynthesis, 'speak', { value: (note: SpeechSynthesisUtterance) => {
+      document.body.dataset.readingLanguage = note.lang;
+      document.body.dataset.readingText = note.text;
+    } });
+    Object.defineProperty(window.speechSynthesis, 'cancel', { value: () => { delete document.body.dataset.readingLanguage; } });
+  });
+  await page.goto('/learn?demo=imperfect');
+  await page.getByRole('button', { name: 'Read aloud' }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-reading-language', 'fr-FR');
+  await expect(page.locator('body')).toHaveAttribute('data-reading-text', /Il pleuvait décrit/);
+  await page.getByRole('button', { name: 'Stop reading' }).click();
+  await expect(page.getByRole('button', { name: 'Read aloud' })).toBeVisible();
+});
+
 test('walks through a sign error, hint, and verified correction', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('link', { name: 'Try an example' }).click();
+  await page.getByRole('link', { name: /Math Solve equations/ }).click();
   await expect(page.getByText('Step 1 of 3')).toBeVisible();
   await page.getByLabel('Mode', { exact: true }).selectOption('solve');
   await page.getByLabel('Your next equation').fill('3x = 14 + 5');
