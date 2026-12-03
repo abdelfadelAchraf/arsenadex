@@ -971,6 +971,56 @@ label {
 .practice-choice input { width: auto; accent-color: var(--blue); }
 .practice-feedback { margin-top: 6px; font-size: .91rem; color: #365e4b; }
 .mobile-new-lesson, .mobile-diagram { display: none; }
+.french-course-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.french-hero-example { font: 1.5rem/1.35 Georgia, serif; }
+.french-hero-contrast { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block: 22px; }
+.french-hero-contrast span { background: #e4eee2; padding: 12px; border-radius: 12px; font-size: .88rem; line-height: 1.5; }
+.french-hero-contrast span + span { background: #f2ece0; }
+.mic-recording { background: #9b372f; }
+.tutor-mascot {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 76px;
+  aspect-ratio: 1;
+  margin: -3px 0;
+  --mascot-x: 0%;
+  --mascot-y: 0%;
+}
+.tutor-mascot-sprite {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: url('/boardiq/tutor-mascot.webp') var(--mascot-x) var(--mascot-y) / 300% 200% no-repeat;
+  animation: mascot-arrive 240ms ease-out both;
+}
+.tutor-mascot[data-pose='analyzing'] { --mascot-x: 50%; }
+.tutor-mascot[data-pose='explaining'] { --mascot-x: 100%; }
+.tutor-mascot[data-pose='drawing'] { --mascot-y: 100%; }
+.tutor-mascot[data-pose='listening'] { --mascot-x: 50%; --mascot-y: 100%; }
+.tutor-mascot[data-pose='success'] { --mascot-x: 100%; --mascot-y: 100%; }
+.hero-tutor-mascot { width: 93px; margin: -13px -5px -10px; }
+@keyframes mascot-arrive {
+  from { opacity: .62; transform: translateY(3px) scale(.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutor-mascot-sprite { animation: none; }
+}
+
+.story-label { font: 700 25px/1.13 Arial, sans-serif; text-align: center; overflow-wrap: anywhere; }
+.story-panel { animation: story-appear .42s ease both; }
+.story-icon { transform-box: fill-box; transform-origin: center; animation: story-icon .55s cubic-bezier(.2,.7,.3,1) both; }
+.story-stroke { stroke-dasharray: 1; stroke-dashoffset: 0; animation: story-trace .45s ease both; }
+.board-paused .story-panel, .board-paused .story-icon, .board-paused .story-stroke { animation-play-state: paused; }
+.mobile-board-playback { display: none; }
+@keyframes story-appear { from { opacity: 0; } to { opacity: 1; } }
+@keyframes story-icon { from { transform: translateY(10px) scale(.72); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+@keyframes story-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .story-panel, .story-icon, .story-stroke { animation: none !important; }
+}
 
 @media (max-width: 900px) {
   .course-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -996,4 +1046,5 @@ label {
   .mobile-diagram { display: block; padding: 9px 11px; margin-bottom: 9px; border: 1px solid var(--line); border-radius: 10px; background: #edf3e9; }
   .mobile-diagram summary { cursor: pointer; font-weight: 700; }
   .mobile-diagram ul { margin: 7px 0 0; padding-left: 18px; line-height: 1.5; }
+  .mobile-board-playback { display: flex; gap: 7px; margin-bottom: 8px; }
 }

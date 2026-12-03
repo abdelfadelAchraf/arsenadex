@@ -1,0 +1,144 @@
+.french-lesson-dock {
+  --dock-inset: 0px;
+  position: fixed;
+  z-index: 8;
+  left: 50%;
+  bottom: calc(14px + max(env(safe-area-inset-bottom), var(--dock-inset)));
+  width: min(490px, calc(100% - 24px));
+  transform: translateX(-50%);
+}
+
+.french-dock-bar {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 1.45fr) 1fr;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid #dce8df;
+  border-radius: 19px;
+  background: var(--dash-paper);
+  box-shadow: 0 6px 24px #183a3021, 0 2px 5px #183a3010;
+}
+
+.french-dock-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 47px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  color: var(--dash-green);
+  background: transparent;
+  font-size: .87rem;
+  font-weight: 700;
+  text-align: center;
+}
+.french-dock-trigger:hover, .french-dock-trigger[aria-expanded="true"] { background: #edf6ef; }
+.french-dock-trigger[aria-expanded="true"] { border-color: #cce1d1; }
+.french-dock-trigger:nth-child(2) {
+  color: #fff;
+  background: linear-gradient(150deg, #23735a, #14513f);
+}
+.french-dock-trigger:nth-child(2):hover, .french-dock-trigger:nth-child(2)[aria-expanded="true"] { background: #104938; }
+.french-dock-icon { display: grid; place-items: center; flex: none; }
+.french-dock-trigger:nth-child(2) .french-dock-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: #ffffff25;
+}
+
+.french-dock-panel {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 9px);
+  max-height: min(490px, calc(100dvh - var(--dock-inset) - 112px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: clamp(12px, 3vw, 18px);
+  border: 1px solid var(--dash-line);
+  border-radius: 22px;
+  background: var(--dash-paper);
+  box-shadow: 0 8px 32px #183a3026, 0 2px 7px #183a3010;
+  animation: french-dock-open .16s ease-out both;
+}
+@keyframes french-dock-open {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) { .french-dock-panel { animation: none; } }
+
+.french-dock-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 13px; }
+.french-dock-heading h2 { flex: 1; font: 700 clamp(1.16rem, 4.6vw, 1.52rem)/1.12 Georgia, Cambria, serif; }
+.french-dock-heading-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 37px;
+  height: 37px;
+  border-radius: 11px;
+  color: var(--dash-green);
+  background: #eaf4ec;
+}
+.french-dock-heading .icon-button { width: 39px; height: 39px; border: 1px solid var(--dash-line); border-radius: 10px; color: var(--dash-muted); }
+
+.french-dock-lessons { display: grid; gap: 7px; }
+.french-dock-lesson {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 61px;
+  padding: 10px;
+  border: 1px solid var(--dash-line);
+  border-radius: 13px;
+  background: var(--dash-paper);
+  color: var(--dash-ink);
+  text-align: left;
+}
+.french-dock-lesson:hover:not(:disabled), .french-dock-lesson[aria-current] { background: #f1f7f1; border-color: #cfe0d2; }
+.french-dock-lesson small { display: block; margin-top: 3px; color: var(--dash-muted); font-size: .8rem; }
+.french-dock-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: #e2eee4;
+  color: var(--dash-green);
+  font-size: .72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.french-dock-exercise { display: grid; gap: 6px; }
+.french-dock-exercise label { margin: 0; }
+.french-dock-exercise textarea { min-height: 76px; font-size: 1rem; }
+.french-dock-exercise-actions, .french-dock-session-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.french-dock-exercise-actions { margin-top: 4px; }
+.french-dock-panel .button { min-height: 43px; padding: 7px 10px; font-size: .86rem; }
+.french-dock-panel .primary { flex: 1 1 auto; background: var(--dash-green); }
+.french-dock-panel .primary:hover:not(:disabled) { background: #104938; }
+.french-dock-session-info { margin-bottom: 10px; color: var(--dash-muted); font-size: .86rem; line-height: 1.4; }
+.french-dock-remove { border-color: #ead7d2; background: #fffaf9; color: #7c3f34; }
+.french-dock-remove:hover:not(:disabled) { background: #f8ece9; }
+.french-dock-notice {
+  margin-top: 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  color: var(--dash-ink);
+  background: #eef4ee;
+  font-size: .84rem;
+}
+.french-dock-exercise ~ .french-dock-notice { background: #fbf2e4; }
+.french-dock-progress { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--dash-line); font-size: .85rem; }
+.french-dock-progress summary { color: var(--dash-green); font-weight: 700; cursor: pointer; }
+.french-dock-progress p { margin-top: 4px; color: var(--dash-muted); }
+
+@media (max-width: 480px) {
+  .french-lesson-dock { bottom: calc(8px + max(env(safe-area-inset-bottom), var(--dock-inset))); }
+  .french-dock-trigger { gap: 4px; min-height: 46px; font-size: .82rem; }
+  .french-dock-exercise-actions .primary { flex-basis: 100%; }
+}
