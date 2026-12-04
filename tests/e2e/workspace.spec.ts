@@ -1,8 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test('takes a learner from the coding track through a visual walkthrough, hint, and retry', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: /Coding Trace values/ }).click();
+  await page.goto('/learn?demo=loop');
   await expect(page.getByRole('button', { name: 'Coding', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('img', { name: /One pass through the loop/ })).toBeVisible();
   await page.getByRole('button', { name: 'Next step' }).click();
@@ -57,23 +56,24 @@ test('routes a text question to the selected subject and draws a mocked tutor di
 
 test('reads a guided French note with the browser speech engine and can stop it', async ({ page }) => {
   await page.addInitScript(() => {
+    Object.defineProperty(window.speechSynthesis, 'getVoices', { value: () => [] });
     Object.defineProperty(window.speechSynthesis, 'speak', { value: (note: SpeechSynthesisUtterance) => {
       document.body.dataset.readingLanguage = note.lang;
       document.body.dataset.readingText = note.text;
+      note.onstart?.(new Event('start') as SpeechSynthesisEvent);
     } });
     Object.defineProperty(window.speechSynthesis, 'cancel', { value: () => { delete document.body.dataset.readingLanguage; } });
   });
   await page.goto('/learn?demo=imperfect');
-  await page.getByRole('button', { name: 'Read aloud' }).click();
+  await page.getByRole('button', { name: 'Écouter l’explication' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-reading-language', 'fr-FR');
   await expect(page.locator('body')).toHaveAttribute('data-reading-text', /Il pleuvait décrit/);
-  await page.getByRole('button', { name: 'Stop reading' }).click();
-  await expect(page.getByRole('button', { name: 'Read aloud' })).toBeVisible();
+  await page.getByRole('button', { name: 'Interrompre' }).click();
+  await expect(page.getByRole('button', { name: 'Réécouter' })).toBeVisible();
 });
 
 test('walks through a sign error, hint, and verified correction', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: /Math Solve equations/ }).click();
+  await page.goto('/learn?demo=linear');
   await expect(page.getByText('Step 1 of 3')).toBeVisible();
   await page.getByLabel('Mode', { exact: true }).selectOption('solve');
   await page.getByLabel('Your next equation').fill('3x = 14 + 5');
@@ -89,7 +89,7 @@ test('walks through a sign error, hint, and verified correction', async ({ page 
 });
 
 test('plots the parabola and keeps the board when changing tutor language', async ({ page }) => {
-  await page.goto('/learn');
+  await page.goto('/learn?subject=math');
   await page.getByRole('button', { name: /Parabola/ }).click();
   await expect(page.getByRole('img', { name: 'Polynomial graph' })).toBeVisible();
   await page.getByRole('button', { name: 'Next step' }).click();
@@ -101,7 +101,7 @@ test('plots the parabola and keeps the board when changing tutor language', asyn
 
 test('renders and draws on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 820 });
-  await page.goto('/learn');
+  await page.goto('/learn?subject=math');
   const board = page.locator('.canvas');
   await board.scrollIntoViewIfNeeded();
   const box = await board.boundingBox();
@@ -172,7 +172,7 @@ test('restores an explicitly saved lesson after a reload', async ({ page }) => {
   await page.getByText('Local session', { exact: true }).click();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status')).toHaveText('Session saved on this device.');
-  await page.goto('/learn');
+  await page.goto('/learn?subject=math');
   await page.getByText('Local session', { exact: true }).click();
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.getByText('Step 2 of 2')).toBeVisible();

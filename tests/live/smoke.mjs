@@ -25,8 +25,10 @@ if (!BOARDIQ_SMOKE_URL || !BOARDIQ_ACCESS_CODE) {
     return response.json();
   }
 
-  const credential = await check('realtime', {});
-  assert(typeof credential.secret === 'string' && credential.secret.length > 0);
+  if (process.env.BOARDIQ_SMOKE_VOICE === 'true') {
+    const credential = await check('realtime', {});
+    assert(typeof credential.secret === 'string' && credential.secret.length > 0);
+  }
   const reply = await check('tutor', {
     question: 'Why should I do the same thing on both sides?', problem: '3x + 5 = 14',
     mode: 'solve', language: 'en', history: [],

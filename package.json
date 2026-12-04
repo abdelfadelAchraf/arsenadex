@@ -2,7 +2,9 @@
   "name": "boardiq",
   "version": "0.1.0",
   "private": true,
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "packageManager": "pnpm@12.25.1",
   "scripts": {
     "dev": "next dev",
@@ -14,21 +16,27 @@
     "test:live": "node --env-file-if-exists=.env.local tests/live/smoke.mjs"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@openai/agents": "0.23.0",
+    "clsx": "^2.1.1",
     "katex": "^0.16.22",
     "lucide-react": "^0.468.0",
     "next": "16.4.6",
     "openai": "7.66.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "tailwind-merge": "^3.7.3",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.55.0",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/katex": "^0.16.7",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.9.0",
     "vitest": "^4.0.0"
   }

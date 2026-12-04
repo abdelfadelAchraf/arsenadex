@@ -1,0 +1,225 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../components/ui/voice-session.tsx";
+
+.tutor-panel.boardiq-session {
+  --session-ink: #292144;
+  --session-muted: #5d5671;
+  --session-accent: #53359b;
+  --session-border: #e9e2f1;
+  --chatcn-fg: #412479;
+  --chatcn-fg-muted: #6546a0;
+  --chatcn-fg-subtle: #795ab6;
+  --chatcn-fg-faint: #9c83ca;
+  padding: 14px;
+  color: var(--session-ink);
+  background: #fffefd;
+  border-color: var(--session-border);
+  box-shadow: 0 6px 22px #3421510b;
+}
+
+.boardiq-session-header {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  margin-bottom: 11px;
+}
+
+.boardiq-session-header .tutor-mascot {
+  width: 54px;
+  margin: 0;
+  border-radius: 16px;
+  background: #f2ecfb;
+}
+
+.boardiq-session-header h2 { font-size: 1.04rem; }
+
+.boardiq-session-status {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 3px;
+  color: var(--session-muted);
+  font-size: .80rem;
+  line-height: 1.3;
+}
+
+.boardiq-session-status span {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8a82a0;
+}
+
+.boardiq-session[data-session-state="listening"] .boardiq-session-status span,
+.boardiq-session[data-session-state="speaking"] .boardiq-session-status span {
+  background: #167251;
+  box-shadow: 0 0 0 3px #e1f4e9;
+}
+
+.boardiq-session[data-session-state="thinking"] .boardiq-session-status span,
+.boardiq-session[data-session-state="connecting"] .boardiq-session-status span {
+  background: #7351bc;
+  box-shadow: 0 0 0 3px #eee5ff;
+}
+
+.boardiq-session-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--session-border);
+  border-radius: 999px;
+  background: #f3eef8;
+}
+
+.boardiq-session-mode button,
+.boardiq-session-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  color: var(--session-muted);
+  font-size: .83rem;
+  font-weight: 650;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.boardiq-session-mode button { background: transparent; }
+.boardiq-session-mode button:hover { color: var(--session-accent); }
+.boardiq-session-mode button[aria-pressed="true"] {
+  color: var(--session-accent);
+  background: #fff;
+  border-color: #e6dcf2;
+  box-shadow: 0 1px 2px #34215112;
+}
+
+.boardiq-session-presence {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 145px;
+  padding: 4px 8px;
+  margin-top: 11px;
+  border: 1px solid var(--session-border);
+  border-radius: 17px;
+  background: radial-gradient(ellipse at center, #ece1fc 0, #f8f3fe 60%, #fcf9fe 100%);
+  animation: boardiq-presence-in .19s ease-out both;
+}
+
+.boardiq-recording-orb { display: grid; place-items: center; }
+.boardiq-recording-timer {
+  position: absolute;
+  bottom: 6px;
+  inset-inline-end: 8px;
+  padding: 4px 7px;
+  border: 1px solid #e6dcf2;
+  border-radius: 999px;
+  background: #fffefd;
+  color: var(--session-accent);
+  font-size: .75rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.boardiq-session-caption {
+  padding: 11px 12px;
+  margin-top: 11px;
+  border-radius: 13px;
+  background: #f7f4fa;
+}
+
+.boardiq-session-caption span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--session-accent);
+  font-size: .76rem;
+  font-weight: 700;
+}
+
+.boardiq-session-caption p {
+  font-size: .94rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.boardiq-session-footer { padding-top: 11px; }
+.boardiq-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.boardiq-session-button { background: #fff; border-color: var(--session-border); }
+.boardiq-session-button svg { flex: none; }
+.boardiq-session-button:hover:not(:disabled) { background: #f4effb; color: var(--session-accent); }
+.boardiq-session-primary { background: #4e318c; border-color: #4e318c; color: white; }
+.boardiq-session-primary:hover:not(:disabled) { background: #3c246f; color: white; }
+.boardiq-session-primary:disabled { background: #eee8f5; border-color: transparent; color: #74688e; cursor: default; }
+
+.boardiq-session-composer { margin-bottom: 8px; }
+.boardiq-session-composer label { color: var(--session-ink); }
+.boardiq-session-input { display: flex; gap: 6px; align-items: center; }
+.boardiq-session-input input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 10px;
+  border-color: #ded4e9;
+  border-radius: 12px;
+  font-size: 1rem;
+}
+.boardiq-session-input button { flex: none; width: 44px; min-height: 44px; padding: 0; }
+.boardiq-session-link {
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--session-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.boardiq-session-history {
+  margin-top: 10px;
+  border-top: 1px solid var(--session-border);
+}
+.boardiq-session-history summary {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  gap: 7px;
+  color: var(--session-accent);
+  font-size: .84rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.boardiq-session-history summary::-webkit-details-marker { display: none; }
+.boardiq-session-history summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  margin-right: 3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+.boardiq-session-history[open] summary::after { transform: rotate(225deg); }
+.boardiq-session-history .turns { margin-top: 0; }
+.boardiq-session :is(button, input, summary):focus-visible { outline: 2px solid #7351bc; outline-offset: 2px; }
+
+@keyframes boardiq-presence-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .boardiq-session-presence { animation: none; }
+}

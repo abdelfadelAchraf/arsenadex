@@ -5,8 +5,9 @@ import { useRef, useState, type PointerEvent } from 'react';
 import { height, width, type Board, type Element, type Point, type Shape } from '@/domain/board';
 import type { Graph } from '@/domain/lesson';
 import type { Diagram } from '@/domain/subjects';
+import { StoryIllustration, storyFrame } from './illustration';
 
-export type DrawingTool = 'pointer' | 'pen' | Shape;
+export type DrawingTool = 'pointer' | 'pen' | 'eraser' | Shape;
 
 function GraphPlot({ graph }: { graph: Graph }) {
   const { a, b, c } = graph;
@@ -89,13 +90,16 @@ function bounds(element: Element) {
   }
   if (element.kind === 'graph') return { x: 455, y: 83, w: 402, h: 322 };
   if (element.kind === 'diagram') return { x: 467, y: 88, w: 376, h: element.diagram.labels.length === 3 ? 296 : 220 };
+  if (element.kind === 'illustration') return storyFrame;
   if (element.kind === 'shape') return { x: Math.min(element.start.x, element.end.x) - 6, y: Math.min(element.start.y, element.end.y) - 6, w: Math.abs(element.end.x - element.start.x) + 12, h: Math.abs(element.end.y - element.start.y) + 12 };
   return null;
 }
 
-export function Whiteboard({ board, tool, onDraw, onSelect, selected, zoom, onEditStart }: {
+export function Whiteboard({ board, tool, onDraw, onSelect, onErase, selected, zoom, onEditStart, french = false, paused = false, visualCue = 0 }: {
   board: Board; tool: DrawingTool; onDraw: (element: Element) => void; onSelect: (id: string) => void;
+  onErase?: (id: string) => void;
   selected: string | null; zoom: number; onEditStart: () => void;
+  french?: boolean; paused?: boolean; visualCue?: number;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const active = useRef<{ id: number; points: Point[] } | null>(null);
@@ -106,9 +110,11 @@ export function Whiteboard({ board, tool, onDraw, onSelect, selected, zoom, onEd
     return { x: Math.min(width, Math.max(0, point.x)), y: Math.min(height, Math.max(0, point.y)) };
   };
   const path = (points: Point[]) => points.map(p => `${p.x},${p.y}`).join(' ');
-  return <div className="board-scroll"><svg ref={svg} className={tool === 'pointer' ? 'canvas' : 'canvas drawing'} viewBox={`0 0 ${width} ${height}`} style={{ width: `${zoom * 100}%` }} aria-label="Shared learning board"
+  const elements = french ? [...board.elements.filter(item => item.owner !== 'student'), ...board.elements.filter(item => item.owner === 'student')] : board.elements;
+  const latestVisual = board.elements.findLast(item => item.kind === 'illustration' || item.kind === 'diagram');
+  return <div className={`board-scroll${paused ? ' board-paused' : ''}`}><svg ref={svg} className={tool === 'pointer' ? 'canvas' : `canvas drawing${tool === 'eraser' ? ' erasing' : ''}`} viewBox={`0 0 ${width} ${height}`} style={{ width: `${zoom * 100}%` }} aria-label={french ? 'Tableau partagé' : 'Shared learning board'}
     onPointerDown={event => {
-      if (tool === 'pointer' || active.current || event.button !== 0) return;
+      if (tool === 'pointer' || tool === 'eraser' || active.current || event.button !== 0) return;
       onEditStart();
       event.currentTarget.setPointerCapture(event.pointerId);
       const points = [getPoint(event)];
@@ -127,30 +133,34 @@ export function Whiteboard({ board, tool, onDraw, onSelect, selected, zoom, onEd
       const points = [...active.current.points, getPoint(event)];
       const id = crypto.randomUUID();
       if (tool === 'pen') onDraw({ id, owner: 'student', kind: 'stroke', points });
-      else if (tool !== 'pointer') onDraw({ id, owner: 'student', kind: 'shape', shape: tool, start: points[0], end: points[points.length - 1] });
+      else if (tool !== 'pointer' && tool !== 'eraser') onDraw({ id, owner: 'student', kind: 'shape', shape: tool, start: points[0], end: points[points.length - 1] });
       active.current = null;
       setDraft([]);
     }}
     onPointerCancel={() => { active.current = null; setDraft([]); }}>
     <defs><marker id="arrow-tip" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#314ee8" /></marker></defs>
-    {board.elements.map(element => {
-      if (element.kind === 'diagram' && element !== board.elements.findLast(item => item.kind === 'diagram')) return null;
+    {elements.map(element => {
+      if ((element.kind === 'diagram' || element.kind === 'illustration') && element !== latestVisual) return null;
       const frame = bounds(element);
       if ('target' in element) {
         const target = board.elements.find(item => item.id === element.target);
         const box = target && bounds(target);
         return box && <rect key={element.id} x={box.x} y={box.y} width={box.w} height={box.h} rx="8" pointerEvents="none" fill={element.kind === 'error' ? '#fb71851a' : '#5b75ff17'} stroke={element.kind === 'error' ? '#e25068' : '#536afa'} strokeWidth="2" />;
       }
-      return <g key={element.id} className={element.owner === 'tutor' ? 'board-reveal' : undefined} onClick={() => tool === 'pointer' && onSelect(element.id)}>
+      return <g key={element.id} className={element.owner === 'tutor' ? 'board-reveal' : undefined} onClick={() => {
+        if (tool === 'pointer') onSelect(element.id);
+        if (tool === 'eraser' && element.owner === 'student') onErase?.(element.id);
+      }}>
         {selected === element.id && frame && <rect x={frame.x} y={frame.y} width={frame.w} height={frame.h} fill="#eaf0ff" stroke="#4661e9" strokeDasharray="5 3" rx="7" />}
         {'position' in element && <foreignObject x={element.position.x} y={element.position.y} width="415" height="49"><div className={`board-label ${element.owner} ${element.kind}`}>{element.kind === 'equation' ? <Equation value={element.text} /> : element.text}</div></foreignObject>}
-        {element.kind === 'stroke' && <polyline points={path(element.points)} fill="none" stroke="#162546" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}
+        {element.kind === 'stroke' && <><polyline points={path(element.points)} fill="none" stroke="#162546" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />{tool === 'eraser' && <polyline points={path(element.points)} fill="none" stroke="transparent" strokeWidth="20" />}</>}
         {element.kind === 'shape' && <DrawShape {...element} />}
         {element.kind === 'graph' && <GraphPlot graph={element.graph} />}
         {element.kind === 'diagram' && <TutorDiagram diagram={element.diagram} />}
+        {element.kind === 'illustration' && <StoryIllustration key={visualCue} drawing={element.illustration} />}
       </g>;
     })}
     {draft.length > 0 && (tool === 'pen' ? <polyline points={path(draft)} fill="none" stroke="#162546" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      : tool !== 'pointer' && <DrawShape shape={tool} start={draft[0]} end={draft[draft.length - 1]} />)}
+      : tool !== 'pointer' && tool !== 'eraser' && <DrawShape shape={tool} start={draft[0]} end={draft[draft.length - 1]} />)}
   </svg></div>;
 }

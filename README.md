@@ -2,7 +2,7 @@
 
 **Make it click.**
 
-BoardIQ is a shared whiteboard tutor for adults studying math, coding, English grammar, and French grammar. Its two core modes are Teach Me and Solve With Me. The tutor can add a short diagram, timeline, or side-by-side comparison when a visual helps.
+BoardIQ’s featured experience is a spoken French grammar tutor. The browser reads the tutor’s French explanations while the shared board reveals each scene. [Browser test guide](docs/28-french-browser-test.md)
 
 ## Run locally
 
@@ -19,11 +19,13 @@ Every subject has guided examples that work offline. Try tracing a loop or condi
 
 On a machine without a pnpm executable, run `npm exec --yes --package=pnpm@12.25.1 -- pnpm install --frozen-lockfile`, then `npm run dev`.
 
-For live AI, set `OPENAI_API_KEY` and a random `BOARDIQ_ACCESS_CODE` of at least 12 characters in an ignored `.env.local` file, then restart. Enter the access code under **Live AI access**. Live conversation needs an enabled Realtime voice model. **Read aloud** uses the browser’s speech engine to read the current note.
+For the French tutor, set `DEEPSEEK_API_KEY` in an ignored `.env.local` file and restart. Learners can immediately talk, write, or import an exercise without an access code. The server limits requests and keeps the key private. DeepSeek Flash generates narrated scenes with optional animated illustrations and a creative exercise. [DeepSeek Responses API](https://api-docs.deepseek.com/guides/responses_api/)
 
-The default text and vision model is `gpt-6-luna`. If your OpenAI project uses a different compatible model, set `OPENAI_REASONING_MODEL`, `OPENAI_VISION_MODEL`, and `OPENAI_OBSERVER_MODEL` for that project. [Model capabilities](https://developers.openai.com/api/docs/models/gpt-6-luna)
+The French tutor uses browser speech synthesis. Legacy live routes use `BOARDIQ_ACCESS_CODE`. The legacy WebRTC tutor also needs `OPENAI_API_KEY` and an enabled OpenAI Realtime voice model.
 
 ## Verification
+
+The reusable voice view lives in `src/components/ui`, the `@/components/ui` target configured for shadcn. Tailwind v4 and Base UI are installed through the lockfile. Use `pnpm install --frozen-lockfile` on a fresh checkout. For another project, initialize shadcn with `pnpm dlx shadcn@latest init`, then use that project’s UI alias and stylesheet when copying the component. [shadcn component aliases](https://ui.shadcn.com/docs/components-json) · [Tailwind for Next.js](https://tailwindcss.com/docs/installation/framework-guides/nextjs)
 
 ```sh
 pnpm typecheck

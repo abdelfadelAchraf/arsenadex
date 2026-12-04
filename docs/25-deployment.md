@@ -1,7 +1,7 @@
 # Deployment runbook
 
 1. Run `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test`, `pnpm build`, and `pnpm test:e2e`. Install Chromium first with `pnpm exec playwright install chromium`.
-2. In the authorized Vercel project, select Next.js and Node 24. Enable deployment protection for the hackathon preview. Set the server-side variables from .env.example, including a random access code of at least 12 characters.
+2. In the authorized Vercel project, select Next.js and Node 24. Enable deployment protection for the hackathon preview. Set `DEEPSEEK_API_KEY` and a random `BOARDIQ_ACCESS_CODE` of at least 12 characters. Set `OPENAI_API_KEY` only if the deployment uses OpenAI Realtime voice.
 3. Deploy the preview through the team’s authorized repository integration or authenticated Vercel CLI. For direct CLI deployment, run `vercel link` to select the authorized project, then `vercel deploy` for a preview. Keep the last rehearsal-ready deployment available for rollback. Promote a rehearsal-verified build only after checking the intended audience and secrets for that target.
 4. Open the preview over HTTPS. Check home, workspace, local demo, unauthorized API behavior, and then make an authorized live smoke pass with the actual device and microphone. Record the deployment URL and results.
 5. Share the protected preview with authorized jurors and distribute the demo code separately. Review API quotas and error rates. Roll back to the rehearsal-ready deployment or use the local fallback if live service fails. Set `BOARDIQ_DEMO_MODE=true` on an offline-only build to disable all paid routes explicitly.
