@@ -61,15 +61,46 @@ const guided: Record<Exclude<Example, 'linear' | 'graph'>, Pick<Lesson, 'segment
   },
 };
 
+const frenchCoding = {
+  loop: {
+    title: 'Suivre une boucle',
+    prompt: 'Comment fonctionne une boucle for ?',
+    segments: [
+      { equation: 'for (const n of [2, 4, 6])', explanation: 'Lis la liste de gauche à droite. À chaque tour, n prend une seule valeur et le corps de la boucle s’exécute pour cette valeur.', diagram: { kind: 'flow', title: 'Un tour de boucle', labels: ['Prendre la valeur suivante', 'Exécuter le corps', 'Recommencer si nécessaire'] } },
+      { equation: 'total += n', explanation: 'Le total part de zéro. À chaque tour, ajoute la valeur actuelle de n au total déjà calculé.', diagram: { kind: 'timeline', title: 'Suivre le total', labels: ['Après 2 → 2', 'Après 4 → 6', 'Après 6 → 12'] } },
+    ],
+    practice: { question: 'En partant de zéro, quel est le total après les deux premiers tours ?', choices: ['4', '6', '12'], answer: 1, hint: 'Additionne les deux premières valeurs de la liste.', explanation: 'Le premier tour donne 2. Le deuxième ajoute 4, ce qui donne 6.' },
+  },
+  branching: {
+    title: 'Comprendre une condition',
+    prompt: 'Comment fonctionne une condition if ?',
+    segments: [
+      { equation: 'if (price >= 100)', explanation: 'La condition est vraie si le prix est au moins égal à cent. Un prix de cent satisfait donc la condition.', diagram: { kind: 'contrast', title: 'Deux chemins pour une condition', labels: ['Vrai → appliquer la remise', 'Faux → garder le prix'] } },
+      { equation: 'price = price * 0.9', explanation: 'Dans le cas vrai, cette ligne conserve quatre-vingt-dix pour cent du prix. Dans le cas faux, la ligne est ignorée.' },
+    ],
+    practice: { question: 'Quel est le nouveau prix si le prix de départ est exactement 100 ?', choices: ['90', '100', '110'], answer: 0, hint: 'La condition inclut-elle l’égalité ?', explanation: 'La condition est vraie pour 100. Le nouveau prix vaut 100 multiplié par 0,9, soit 90.' },
+  },
+} satisfies Record<'loop' | 'branching', Pick<Lesson, 'segments' | 'practice'> & { title: string; prompt: string }>;
+
+export function exampleCopy(id: Example, language: Language) {
+  return language === 'fr' && (id === 'loop' || id === 'branching') ? frenchCoding[id] : examples[id];
+}
+
 export function exampleLesson(id: Example, language: Language): Lesson | null {
   const { subject, title, prompt } = examples[id];
   if (id === 'linear' || id === 'graph') return localLesson(prompt, language);
+  if (language === 'fr' && (id === 'loop' || id === 'branching')) {
+    const translated = frenchCoding[id];
+    return { subject, topic: translated.title, problem: translated.prompt, equation: null, graph: null,
+      segments: translated.segments, practice: translated.practice };
+  }
   return { subject, topic: title, problem: prompt, equation: null, graph: null, ...guided[id] };
 }
 
 export function offlineLesson(input: string, language: Language, subject: Subject): Lesson | null {
   if (subject === 'math') return localLesson(input, language);
   const normalize = (value: string) => value.trim().toLowerCase().replaceAll('’', "'").replace(/\s*\?$/, '');
-  const example = exampleIds.find(id => examples[id].subject === subject && normalize(examples[id].prompt) === normalize(input));
+  const example = exampleIds.find(id => examples[id].subject === subject
+    && [examples[id].prompt, exampleCopy(id, language).prompt].some(prompt => normalize(prompt) === normalize(input)));
   return example ? exampleLesson(example, language) : null;
 }

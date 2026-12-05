@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { FrenchScene } from '@/domain/french-voice';
+import type { Language } from '@/domain/lesson';
 
-type Sequence = { scenes: FrenchScene[]; reveal: (scene: FrenchScene, index: number, audible: boolean) => void };
+type Sequence = { scenes: FrenchScene[]; language?: Language; reveal: (scene: FrenchScene, index: number, audible: boolean) => void };
+const locales = { fr: 'fr-FR', en: 'en-US', ary: 'ar-MA' };
 
-export function useFrenchPlayback(onUnavailable: () => void) {
+export function useTutorPlayback(onUnavailable: () => void) {
   const [status, setStatus] = useState<'idle' | 'starting' | 'speaking' | 'paused'>('idle');
   const active = useRef<{ utterance?: SpeechSynthesisUtterance; timer?: ReturnType<typeof setTimeout> } | null>(null);
   const last = useRef<Sequence | null>(null);
@@ -30,8 +32,11 @@ export function useFrenchPlayback(onUnavailable: () => void) {
       return;
     }
     const voices = window.speechSynthesis.getVoices();
-    const frenchVoice = voices.find(voice => /^fr[-_]FR$/i.test(voice.lang)) ?? voices.find(voice => /^fr(?:[-_]|$)/i.test(voice.lang));
-    if (voices.length && !frenchVoice) {
+    const locale = locales[sequence.language ?? 'fr'];
+    const prefix = locale.slice(0, 2).toLowerCase();
+    const selectedVoice = voices.find(voice => voice.lang.replace('_', '-').toLowerCase() === locale.toLowerCase())
+      ?? voices.find(voice => voice.lang.slice(0, 2).toLowerCase() === prefix);
+    if (voices.length && !selectedVoice) {
       sequence.scenes.forEach((scene, index) => sequence.reveal(scene, index, false));
       onUnavailable();
       return;
@@ -44,8 +49,8 @@ export function useFrenchPlayback(onUnavailable: () => void) {
       const scene = sequence.scenes[index];
       if (!scene) { active.current = null; setStatus('idle'); return; }
       const utterance = new SpeechSynthesisUtterance(scene.narration);
-      utterance.lang = frenchVoice?.lang ?? 'fr-FR';
-      if (frenchVoice) utterance.voice = frenchVoice;
+      utterance.lang = selectedVoice?.lang ?? locale;
+      if (selectedVoice) utterance.voice = selectedVoice;
       run.utterance = utterance;
       let revealed = false;
       const isCurrent = () => active.current === run && run.utterance === utterance;

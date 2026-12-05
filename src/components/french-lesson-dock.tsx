@@ -11,7 +11,7 @@ const entries = [
   { id: 'session', label: 'Session', title: 'Session sur cet appareil', Icon: Save },
 ] as const;
 
-export type FrenchLessonDockHandle = { openLessons: (trigger: HTMLElement) => void };
+export type FrenchLessonDockHandle = { openLessons: (trigger: HTMLElement) => void; openSession: (trigger: HTMLElement) => void };
 type DockProps = {
   ref: Ref<FrenchLessonDockHandle>;
   activeLesson?: string;
@@ -58,7 +58,10 @@ export function FrenchLessonDock({ ref, activeLesson, onLesson, busy, inputNotic
     else changePanel(next);
   }
 
-  useImperativeHandle(ref, () => ({ openLessons: trigger => open('lessons', trigger) }));
+  useImperativeHandle(ref, () => ({
+    openLessons: trigger => open('lessons', trigger),
+    openSession: trigger => open('session', trigger),
+  }));
 
   useEffect(() => {
     if (!panel) return;

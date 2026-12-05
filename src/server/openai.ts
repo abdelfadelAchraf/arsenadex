@@ -22,24 +22,24 @@ function executeVerification(value: string) {
   }
 }
 
-export async function requestFlash<S extends z.ZodType>({ schema, name, instructions, input, tokenLimit, allowVerifier = false, signal: callerSignal, onUsage }: {
+export async function requestOpenAI<S extends z.ZodType>({ schema, name, instructions, input, tokenLimit, allowVerifier = false, signal: callerSignal, onUsage }: {
   schema: S; name: string; instructions: string; input: ResponseInput; tokenLimit: number; allowVerifier?: boolean;
   signal?: AbortSignal; onUsage?: (usage: { inputTokens: number; outputTokens: number }) => void;
 }): Promise<z.output<S>> {
-  const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) throw new Error('Missing DeepSeek API key');
-  const client = new OpenAI({ apiKey, baseURL: 'https://api.deepseek.com', organization: null, project: null, maxRetries: 0 });
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new Error('Missing OpenAI API key');
+  const client = new OpenAI({ apiKey, baseURL: 'https://api.openai.com/v1', organization: null, project: null, maxRetries: 0 });
   const timeout = AbortSignal.timeout(18_000);
   const signal = callerSignal ? AbortSignal.any([callerSignal, timeout]) : timeout;
   const options = {
-    model: 'deepseek-flash', instructions, input, reasoning: { effort: 'none' as const },
-    max_output_tokens: tokenLimit, text: { format: zodTextFormat(schema, name) },
+    model: process.env.OPENAI_MODEL?.trim() || 'gpt-6-luna', instructions, input, reasoning: { effort: 'low' as const },
+    max_output_tokens: tokenLimit, store: false, text: { format: zodTextFormat(schema, name) },
   };
-  let response = await client.responses.create({ ...options, ...(allowVerifier && { tools: [verifier] }) }, { signal });
+  let response = await client.responses.create({ ...options, ...(allowVerifier && { tools: [verifier], parallel_tool_calls: false }) }, { signal });
   if (response.usage) onUsage?.({ inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens });
   const calls = response.output.flatMap(item => item.type === 'function_call' ? [item] : []);
   if (calls.length) {
-    if (!allowVerifier || calls.length > 8 || new Set(calls.map(call => call.call_id)).size !== calls.length ||
+    if (!allowVerifier || calls.length > 1 || new Set(calls.map(call => call.call_id)).size !== calls.length ||
       calls.some(call => call.name !== verifier.name)) throw new Error('Unexpected verification calls');
     response = await client.responses.create({ ...options, tools: [verifier], tool_choice: 'none', input: [
       ...input, ...calls,
@@ -47,7 +47,10 @@ export async function requestFlash<S extends z.ZodType>({ schema, name, instruct
     ] }, { signal });
   }
   if (response.status !== 'completed' || !response.output_text?.trim() || response.output.some(item => item.type === 'function_call')) {
-    throw new Error('DeepSeek did not complete a structured reply');
+    throw new Error('OpenAI did not complete a structured reply');
   }
-  return schema.parse(JSON.parse(response.output_text));
+  let output: unknown;
+  try { output = JSON.parse(response.output_text); }
+  catch { throw new Error('OpenAI returned invalid structured output'); }
+  return schema.parse(output);
 }

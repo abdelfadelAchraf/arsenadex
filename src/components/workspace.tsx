@@ -1,23 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { AudioLines, BookOpen, Camera, ChartNoAxesCombined, Check, ChevronRight, Code2, Eraser, Focus, Hand, Home, Languages, Minus, MousePointer2, Pencil, Plus, RotateCcw, RotateCw, Shapes, Sparkles, Target, Upload, Users, VolumeX } from 'lucide-react';
+import { AudioLines, BookOpen, Camera, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, Code2, Eraser, Focus, Hand, Home, Languages, Minus, MousePointer2, Pencil, Plus, RotateCcw, RotateCw, Shapes, Sparkles, Target, Upload, Users, VolumeX } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { cropStrokes, dispatch, emptyBoard, type Board, type Command, type Element } from '@/domain/board';
 import { hint, type Language, type Lesson, type Mode } from '@/domain/lesson';
-import { exampleIds, exampleLesson, examples, offlineLesson, type Example } from '@/domain/examples';
-import { subjects, type Diagram, type Subject } from '@/domain/subjects';
+import { exampleCopy, exampleIds, exampleLesson, examples, offlineLesson, type Example } from '@/domain/examples';
+import { liveSubjectSchema, subjects, type Diagram, type Subject, type TutorLevel } from '@/domain/subjects';
 import { verifyStep, type Verification } from '@/domain/math';
 import { Whiteboard, type DrawingTool } from './board';
 import type { voiceSession } from './voice';
 import { clearSession, readSession, saveSession } from './persistence';
-import { useFrenchPlayback } from './french-playback';
-import { openRecording, recordingToWav } from './french-recording';
+import { useTutorPlayback } from './french-playback';
 import type { FrenchScene, Illustration } from '@/domain/french-voice';
 import type { TutorPose } from './tutor-mascot';
-import { FrenchTutorSession } from './french-tutor-session';
+import { TutorSession } from './french-tutor-session';
 import { FrenchBoardTools } from './french-board-tools';
 import { FrenchLessonDock, type FrenchLessonDockHandle } from './french-lesson-dock';
+import { liveTutor, type LiveTutorState } from './live-tutor';
 import type { VoiceSessionMode } from './ui/voice-session';
 
 const languageNames = { en: 'English', fr: 'French', ary: 'Moroccan Darija' };
@@ -45,8 +45,8 @@ const guidedVisuals: Record<string, { overview: string; challenge: string; illus
   },
 };
 
-async function post<T>(path: string, body: object, code: string): Promise<T> {
-  const response = await fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(code && { 'x-boardiq-code': code }) }, body: JSON.stringify(body), signal: AbortSignal.timeout(25_000) });
+async function post<T>(path: string, body: object): Promise<T> {
+  const response = await fetch(`/api/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(25_000) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error ?? 'The request failed.');
   return data as T;
@@ -73,16 +73,17 @@ function loadImage(file: File) {
   });
 }
 
-export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: { initialDemo: Example | null; initialSubject: Subject; frenchFocus?: boolean }) {
-  const copy = (fr: string, en: string) => frenchFocus ? fr : en;
-  const [subject, setSubject] = useState<Subject>(initialDemo ? examples[initialDemo].subject : initialSubject);
-  const [language, setLanguage] = useState<Language>(frenchFocus ? 'fr' : 'en');
+export function Workspace({ initialDemo, initialSubject, initialLanguage = 'en', frenchFocus = false }: { initialDemo: Example | null; initialSubject: Subject; initialLanguage?: Language; frenchFocus?: boolean }) {
+  const sharedTutor = initialSubject !== 'english';
+  const copy = (fr: string, en: string) => sharedTutor ? fr : en;
+  const subject = initialDemo ? examples[initialDemo].subject : initialSubject;
+  const [language, setLanguage] = useState<Language>(frenchFocus ? 'fr' : initialLanguage);
   const [mode, setMode] = useState<Mode>('teach');
   const [problem, setProblem] = useState(initialDemo ? examples[initialDemo].prompt : '');
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [board, setBoard] = useState<Board>(emptyBoard);
   const [segment, setSegment] = useState(-1);
-  const [caption, setCaption] = useState(frenchFocus ? 'Choisissez une leçon ou posez votre question.' : 'Open an exercise to start a lesson.');
+  const [caption, setCaption] = useState(copy('Choisissez une leçon ou posez votre question.', 'Open an exercise to start a lesson.'));
   const [activity, setActivity] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
   const [inputNotice, setInputNotice] = useState('');
@@ -96,11 +97,13 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState('');
   const [tutorMode, setTutorMode] = useState<VoiceSessionMode>('voice');
+  const [level, setLevel] = useState<TutorLevel>('beginner');
+  const [layoutMode, setLayoutMode] = useState<'duo' | 'focus'>('duo');
+  const [studentNotes, setStudentNotes] = useState('');
   const [asking, setAsking] = useState(false);
   const [tool, setTool] = useState<DrawingTool>('pen');
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [code, setCode] = useState('');
   const [voiceState, setVoiceState] = useState<'off' | 'connecting' | 'ready' | 'speaking'>('off');
   const [muted, setMuted] = useState(false);
   const [reading, setReading] = useState(false);
@@ -109,11 +112,14 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   const [challengeActive, setChallengeActive] = useState(false);
   const [visualCue, setVisualCue] = useState(0);
   const [drawingDuringSpeech, setDrawingDuringSpeech] = useState(false);
-  const [micState, setMicState] = useState<'idle' | 'permission' | 'recording' | 'processing'>('idle');
-  const [recordingStartedAt, setRecordingStartedAt] = useState<number>();
-  const playback = useFrenchPlayback(() => setNotice('La voix du navigateur est indisponible. Les explications restent affichées.'));
-  const recording = useRef<Awaited<ReturnType<typeof openRecording>> | null>(null);
-  const micGeneration = useRef(0);
+  const [liveState, setLiveState] = useState<LiveTutorState>('off');
+  const [liveMuted, setLiveMuted] = useState(false);
+  const [liveAudioBlocked, setLiveAudioBlocked] = useState(false);
+  const [missedSketchCues, setMissedSketchCues] = useState(false);
+  const [liveDrawing, setLiveDrawing] = useState(false);
+  const live = useRef<ReturnType<typeof liveTutor> | null>(null);
+  const drawingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const playback = useTutorPlayback(() => setNotice('La voix du navigateur est indisponible. Les explications restent affichées.'));
   const turnRequest = useRef<AbortController | null>(null);
   const [verifiedCount, setVerifiedCount] = useState(0);
   const [correctionCount, setCorrectionCount] = useState(0);
@@ -123,16 +129,19 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   const [practiceChoice, setPracticeChoice] = useState<number | null>(null);
   const undo = useRef<Board[]>([]);
   const redo = useRef<Board[]>([]);
-  const activeSubject = lesson ? lesson.subject ?? 'math' : subject;
+  const activeSubject = lesson?.subject ?? subject;
   const latestDiagram = board.elements.findLast(element => element.kind === 'diagram');
-  const latestArtwork = board.elements.findLast(element => element.kind === 'illustration' || element.kind === 'diagram');
+  const latestArtwork = board.elements.findLast(element => element.kind === 'illustration' || element.kind === 'diagram' || element.kind === 'sketch');
+  const artworkTitle = latestArtwork?.kind === 'illustration' ? latestArtwork.illustration.title
+    : latestArtwork?.kind === 'diagram' ? latestArtwork.diagram.title
+      : latestArtwork?.kind === 'sketch' ? latestArtwork.sketch.title : '';
   const composer = useRef<HTMLInputElement>(null);
   const boardView = useRef<HTMLDivElement>(null);
   const boardActions = useRef<HTMLDetailsElement>(null);
   const boardNoteInput = useRef<HTMLInputElement>(null);
   const lessonDock = useRef<FrenchLessonDockHandle>(null);
   const practiceGroup = useRef<HTMLFieldSetElement>(null);
-  const current = useRef({ board, lesson, language, mode, code, source, segment, caption, verdict, subject: activeSubject });
+  const current = useRef({ board, lesson, language, mode, source, segment, caption, verdict, subject: activeSubject });
   const voice = useRef<Voice | null>(null);
   const execution = useRef(0);
   const conversation = useRef(0);
@@ -146,7 +155,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   const afterMistake = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
-  current.current = { board, lesson, language, mode, code, source, segment, caption, verdict, subject: activeSubject };
+  current.current = { board, lesson, language, mode, source, segment, caption, verdict, subject: activeSubject };
 
   function note(event: string) {
     setActivity(events => [event, ...events].slice(0, 15));
@@ -168,32 +177,99 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
     if (speechFrame.current !== undefined) cancelAnimationFrame(speechFrame.current);
     voice.current?.invalidate();
     voice.current?.session.interrupt();
+    live.current?.cancelSketch();
     stopReading();
-    if (frenchFocus) {
+    if (sharedTutor) {
       playback.stop();
-      micGeneration.current++;
-      recording.current?.cancel();
-      recording.current = null;
       turnRequest.current?.abort();
       turnRequest.current = null;
       setAsking(false);
-      setMicState('idle');
-      setRecordingStartedAt(undefined);
     }
   }
 
   function changeTutorMode(next: VoiceSessionMode) {
     if (next === 'text') {
-      if (micState === 'permission' || micState === 'recording') interrupt();
+      stopLiveTutor();
       requestAnimationFrame(() => composer.current?.focus());
     }
     setTutorMode(next);
   }
 
-  function listenToFrench() {
+  function stopLiveTutor() {
+    const active = live.current;
+    active?.finishTranscript();
+    live.current = null;
+    active?.close();
+    setLiveState('off');
+    setLiveMuted(false);
+    setLiveAudioBlocked(false);
+    setMissedSketchCues(false);
+    clearTimeout(drawingTimer.current);
+    setLiveDrawing(false);
+  }
+
+  async function startLiveTutor() {
+    if (live.current || busy || asking) return;
+    const track = liveSubjectSchema.safeParse(activeSubject);
+    if (!track.success) return;
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection !== 'function') {
+      setNotice('Le direct nécessite un navigateur compatible sur HTTPS ou localhost.');
+      return;
+    }
+    interrupt();
+    playback.forget();
+    setNotice('');
+    setLiveState('connecting');
+    let session: ReturnType<typeof liveTutor> | undefined;
+    try {
+      const context = [lesson && `Leçon : ${lesson.topic}. Exercice : ${lesson.problem}`,
+        lesson?.segments[segment]?.equation && `Étape affichée : ${lesson.segments[segment].equation}`,
+        overview && `Objectif : ${overview}`, challenge && `Défi : ${challenge}`,
+        artworkTitle && `Visuel : ${artworkTitle}`].filter(Boolean).join('\n').slice(0, 750);
+      session = liveTutor({
+        state: state => { if (live.current === session) setLiveState(state); },
+        caption: text => { if (live.current === session) setCaption(text); },
+        turn: (role, text) => {
+          if (live.current === session) setTurns(history => [...history, { role, text }].slice(-12));
+        },
+        canSketch: () => live.current === session && current.current.board.elements.length < 240,
+        sketch: (id, sketch, first) => {
+          if (live.current !== session) return false;
+          const committed = first
+            ? commit({ type: 'add', elements: [{ id, kind: 'sketch', owner: 'tutor', sketch }] }, 'tutor')
+            : commit({ type: 'update-sketch', id, sketch }, 'tutor');
+          if (committed) {
+            if (first) note('Croquis du tuteur affiché.');
+            clearTimeout(drawingTimer.current);
+            setLiveDrawing(true);
+            drawingTimer.current = setTimeout(() => setLiveDrawing(false), 650);
+          }
+          return committed;
+        },
+        missedCues: available => { if (live.current === session) setMissedSketchCues(available); },
+        notice: text => { if (live.current === session) setNotice(text); },
+        audioBlocked: blocked => { if (live.current === session) setLiveAudioBlocked(blocked); },
+        closed: () => { if (live.current === session) stopLiveTutor(); },
+      }, { context, subject: track.data, level, language, mode });
+      live.current = session;
+      await session.start();
+    } catch (error) {
+      if (session && live.current !== session) return;
+      stopLiveTutor();
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        changeTutorMode('text');
+        setNotice('Accès au microphone refusé. Vous pouvez écrire votre question.');
+      } else setNotice(error instanceof DOMException || error instanceof TypeError
+        ? 'La connexion audio a échoué. Vous pouvez réessayer ou écrire votre question.'
+        : messageFor(error));
+    }
+  }
+
+  function listenToTutor() {
     setNotice('');
     if (playback.canReplay) playback.replay();
-    else playback.play({ scenes: [{ narration: caption, boardText: null, diagram: null }], reveal: () => {
+    else playback.play({ language: source === 'local' && subject === 'coding' && language === 'ary' ? 'en' : language,
+      scenes: [{ narration: caption, boardText: null, diagram: null }], reveal: () => {
       setDrawingDuringSpeech(Boolean(latestArtwork));
       setVisualCue(cue => cue + 1);
     } });
@@ -209,26 +285,27 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   }
 
   function reportSession(message: string) {
-    if (frenchFocus) setSessionNotice(message);
+    if (sharedTutor) setSessionNotice(message);
     else setNotice(message);
   }
 
-  async function frenchTurn(input: { kind: 'text' | 'audio'; value: string }) {
+  async function tutorTurn(input: { kind: 'text'; value: string }) {
     if (turnRequest.current) return;
     const controller = new AbortController();
     turnRequest.current = controller;
     setAsking(true);
     setNotice('');
     playback.stop();
-    const context = [overview && `Objectif: ${overview}`, lesson?.topic && `Leçon: ${lesson.topic}`, challenge && `Défi: ${challenge}`,
+    const context = [overview && `Objectif: ${overview}`, lesson && `Leçon: ${lesson.topic}. Exercice: ${lesson.problem}`, challenge && `Défi: ${challenge}`,
       turns.at(-2)?.text && `Question précédente: ${turns.at(-2)?.text.slice(0, 140)}`, caption && `Scène en cours: ${caption.slice(0, 245)}`,
-      latestArtwork && `Visuel: ${latestArtwork.kind === 'illustration' ? latestArtwork.illustration.title : latestArtwork.diagram.title}`]
+      artworkTitle && `Visuel: ${artworkTitle}`]
       .filter(Boolean).join('\n').slice(0, 1000);
     try {
       const response = await fetch('/api/voice-turn', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(26_000)]), body: JSON.stringify({ input, context, mode, intent: challengeActive ? 'feedback' : 'explain' }) });
-      const data = await response.json() as { transcript: string; overview: string; challenge: string | null; scenes: FrenchScene[]; error?: string };
-      if (!response.ok) throw new Error(data.error ?? 'Le tuteur ne répond pas.');
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(26_000)]),
+        body: JSON.stringify({ input, context, mode, level, language, subject: activeSubject, intent: challengeActive ? 'feedback' : 'explain' }) });
+      const data = await response.json().catch(() => null) as { transcript: string; overview: string; challenge: string | null; scenes: FrenchScene[]; error?: string } | null;
+      if (!response.ok || !data || !Array.isArray(data.scenes) || !data.scenes.length) throw new Error(data?.error ?? 'Le tuteur ne répond pas.');
       if (turnRequest.current !== controller) return;
       if (data.overview) setOverview(data.overview);
       if (data.challenge) setChallenge(data.challenge);
@@ -237,7 +314,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
         { role: 'assistant' as const, text: data.scenes.map(scene => scene.narration).join(' ') }].slice(-12));
       const id = `explanation-${crypto.randomUUID()}`;
       let started = false;
-      playback.play({ scenes: data.scenes, reveal(scene, index, audible) {
+      playback.play({ language, scenes: data.scenes, reveal(scene, index, audible) {
         if (!started) {
           started = true;
           for (const element of current.current.board.elements) {
@@ -245,7 +322,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
           }
         }
         const elements: Element[] = [];
-        if (scene.boardText) elements.push({ id: `${id}-${index}-text`, owner: 'tutor', kind: 'text', text: scene.boardText, position: { x: 42, y: 450 + index * 47 } });
+        if (scene.boardText) elements.push({ id: `${id}-${index}-text`, owner: 'tutor', kind: activeSubject === 'math' ? 'equation' : 'text', text: scene.boardText, position: { x: 42, y: 450 + index * 47 } });
         if (scene.illustration) elements.push({ id: `${id}-${index}-art`, owner: 'tutor', kind: 'illustration', illustration: scene.illustration });
         else if (scene.diagram) elements.push({ id: `${id}-${index}-diagram`, owner: 'tutor', kind: 'diagram', diagram: scene.diagram });
         if (elements.length && commit({ type: 'add', elements }, 'tutor')) note('Le tuteur a dessiné.');
@@ -258,37 +335,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
     } catch (error) {
       if (turnRequest.current === controller) setNotice(error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError') ? 'La connexion a été interrompue. Réessayez.' : messageFor(error));
     } finally {
-      if (turnRequest.current === controller) { turnRequest.current = null; setAsking(false); setMicState('idle'); }
-    }
-  }
-
-  async function toggleMicrophone() {
-    if (recording.current) { setMicState('processing'); recording.current.stop(); return; }
-    interrupt();
-    setNotice('');
-    setMicState('permission');
-    const generation = micGeneration.current;
-    try {
-      const recorder = await openRecording(() => setMicState('processing'));
-      if (generation !== micGeneration.current) { recorder.cancel(); return; }
-      recording.current = recorder;
-      setRecordingStartedAt(Date.now());
-      setMicState('recording');
-      const blob = await recorder.finished;
-      if (generation !== micGeneration.current) return;
-      recording.current = null;
-      setMicState('processing');
-      if (!blob?.size) throw new Error('Aucun son enregistré.');
-      const wav = await recordingToWav(blob);
-      if (generation === micGeneration.current) await frenchTurn({ kind: 'audio', value: wav });
-    } catch (error) {
-      if (generation !== micGeneration.current) return;
-      recording.current = null;
-      setMicState('idle');
-      if (error instanceof DOMException && error.name === 'NotAllowedError') {
-        changeTutorMode('text');
-        setNotice('Accès au microphone refusé. Vous pouvez écrire votre question.');
-      } else setNotice('Impossible d’utiliser cet enregistrement. Réessayez ou écrivez votre question.');
+      if (turnRequest.current === controller) { turnRequest.current = null; setAsking(false); }
     }
   }
 
@@ -324,7 +371,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
 
   async function saveCurrentSession() {
     try {
-      await saveSession({ board, lesson, mode, language, source, segment, caption, subject, previousStep: previousStep.current,
+      await saveSession(subject, { board, lesson, mode, level, language, source, segment, caption, notes: studentNotes, subject, previousStep: previousStep.current,
         progress: { attempts: practiceAttempt, verified: verifiedCount, corrections: correctionCount } });
       reportSession(copy('Session sauvegardée sur cet appareil.', 'Session saved on this device.'));
     } catch { reportSession(copy('Impossible de sauvegarder cette session.', 'This browser could not save the session.')); }
@@ -332,15 +379,16 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
 
   async function removeSavedSession() {
     try {
-      await clearSession();
+      await clearSession(subject);
       reportSession(copy('Session sauvegardée supprimée.', 'Saved session removed.'));
     } catch { reportSession(copy('Impossible de supprimer la session.', 'The saved session could not be removed.')); }
   }
 
   async function recover() {
     try {
-      const snapshot = await readSession();
-      if (!snapshot || (frenchFocus && snapshot.subject !== 'french' && snapshot.lesson?.subject !== 'french')) { reportSession(copy('Aucune session française sauvegardée sur cet appareil.', 'There is no saved session on this device.')); return; }
+      const snapshot = await readSession(subject);
+      if (!snapshot) { reportSession(copy('Aucune session sauvegardée pour cette matière.', 'There is no saved session for this subject.')); return; }
+      stopLiveTutor();
       if (snapshot.lesson) begin(snapshot.lesson, snapshot.source ?? 'local', false);
       else {
         interrupt();
@@ -348,7 +396,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
         setLesson(null);
         setProblem('');
         setSource(null);
-        if (frenchFocus) {
+        if (sharedTutor) {
           playback.forget();
           setOverview('');
           setChallenge(null);
@@ -360,10 +408,11 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
       current.current.board = restored;
       setBoard(restored);
       setMode(snapshot.mode);
+      setLevel(snapshot.level ?? 'beginner');
       setLanguage(frenchFocus ? 'fr' : snapshot.language);
-      setSubject(snapshot.subject ?? snapshot.lesson?.subject ?? 'math');
       setSegment(snapshot.segment);
       setCaption(snapshot.caption);
+      setStudentNotes(snapshot.notes ?? '');
       previousStep.current = snapshot.previousStep;
       if (snapshot.progress) {
         const attempt = snapshot.progress.attempts;
@@ -391,7 +440,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
     });
   }
 
-  function present(plan: Lesson, index: number, narrate: boolean, teachingMode: Mode) {
+  function present(plan: Lesson, index: number, narrate: boolean, teachingMode: Mode, origin = source) {
     const next = plan.segments[index];
     if (!next || (teachingMode === 'solve' && index > 0)) return false;
     const id = `lesson-${index}`;
@@ -410,8 +459,15 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
       note(copy('Étape affichée.', 'Lesson segment drawn'));
       return true;
     };
-    if (frenchFocus && narrate) {
-      playback.play({ scenes: [{ narration: next.explanation, boardText: next.equation, diagram: next.diagram ?? null }], reveal });
+    if (sharedTutor && narrate) {
+      if (live.current && liveState !== 'connecting') {
+        if (!reveal()) return false;
+        if (live.current.narrate(`Leçon : ${plan.topic}. Étape ${index + 1} : ${next.equation}`,
+          `Explique cette étape brièvement en ${languageNames[language]} : ${next.explanation}`)) return true;
+        stopLiveTutor();
+      }
+      const narrationLanguage = origin === 'local' && subject === 'coding' && language === 'ary' ? 'en' : language;
+      playback.play({ language: narrationLanguage, scenes: [{ narration: next.explanation, boardText: next.equation, diagram: next.diagram ?? null }], reveal });
       return true;
     }
     if (!reveal()) return false;
@@ -420,8 +476,9 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   }
 
   function begin(plan: Lesson, origin: 'local' | 'live', narrate = true) {
+    stopLiveTutor();
     interrupt();
-    if (frenchFocus) playback.forget();
+    if (sharedTutor) playback.forget();
     observation.current++;
     inputRevision.current++;
     clearTimeout(timer.current);
@@ -437,7 +494,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
     setProblem(plan.problem);
     setSource(origin);
     setActivity([]);
-    if (frenchFocus) {
+    if (sharedTutor) {
       const guide = guidedVisuals[plan.problem];
       setOverview(guide?.overview ?? plan.topic);
       setChallenge(guide?.challenge ?? null);
@@ -457,22 +514,24 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
     setPracticeChoice(null);
     setNotice('');
     setInputNotice('');
-    present(plan, 0, narrate, current.current.mode);
+    present(plan, 0, narrate, current.current.mode, origin);
   }
 
   useEffect(() => {
     if (initialDemo) {
-      const plan = exampleLesson(initialDemo, frenchFocus ? 'fr' : 'en');
-      if (plan) begin(plan, 'local', !frenchFocus);
+      const plan = exampleLesson(initialDemo, language);
+      if (plan) begin(plan, 'local', !sharedTutor);
     }
     return () => {
       clearTimeout(timer.current);
+      clearTimeout(drawingTimer.current);
       if (speechFrame.current !== undefined) cancelAnimationFrame(speechFrame.current);
       voice.current?.session.close();
       voice.current = null;
+      const active = live.current;
+      live.current = null;
+      active?.close();
       if (readout.current) { readout.current = null; window.speechSynthesis.cancel(); }
-      micGeneration.current++;
-      recording.current?.cancel();
       turnRequest.current?.abort();
       turnRequest.current = null;
     };
@@ -483,11 +542,10 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   async function analyze(source: { kind: 'text' | 'image'; value: string }) {
     setInputNotice('');
     const fallback = source.kind === 'text' ? offlineLesson(source.value, language, subject) : null;
-    if (fallback && (frenchFocus || !code)) { begin(fallback, 'local'); moveToBoardOnMobile(); return true; }
-    if (!frenchFocus && !code) { setInputNotice('Open a guided example to learn offline, or enter a live access code to start from your own question or photo.'); return; }
+    if (fallback) { begin(fallback, 'local'); moveToBoardOnMobile(); return true; }
     setBusy(true);
     try {
-      const data = await post<{ kind: 'lesson'; lesson: Lesson } | { kind: 'clarify'; message: string }>(frenchFocus ? 'french-lesson' : 'analyze', frenchFocus ? { source } : { language, source, subject }, frenchFocus ? '' : code);
+      const data = await post<{ kind: 'lesson'; lesson: Lesson } | { kind: 'clarify'; message: string }>(frenchFocus ? 'french-lesson' : 'analyze', frenchFocus ? { source } : { language, source, subject });
       if (data.kind === 'lesson') { begin(data.lesson, 'live'); moveToBoardOnMobile(); return true; }
       setInputNotice(copy('Précisez votre question ou importez une image plus lisible.', data.message));
     } catch (error) {
@@ -520,20 +578,19 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   }
 
   async function inspectInk() {
-    const { board, code } = current.current;
+    const { board } = current.current;
     const before = previousStep.current;
     const strokes = board.elements.filter((item): item is Extract<Element, { kind: 'stroke' }> =>
       item.kind === 'stroke' && item.owner === 'student' && !submittedStrokes.current.has(item.id)).slice(-24);
     const image = cropStrokes(strokes);
     if (!image || !before) return 'Write a complete step or type it below the board.';
-    if (!code) return 'Enter the live AI access code for handwriting recognition, or type the step.';
     const job = ++observation.current;
     const generation = execution.current;
     const revision = board.studentRevision;
     const input = inputRevision.current;
     setObserving(true);
     try {
-      const data = await post<Observation>('observe', { image, before, revision }, code);
+      const data = await post<Observation>('observe', { image, before, revision });
       if (generation !== execution.current || observation.current !== job || inputRevision.current !== input || current.current.board.studentRevision !== data.revision) return 'Stale observation discarded';
       if (data.kind === 'clarify') { setNotice('The handwriting is ambiguous. Type the equation to check it.'); return 'Clarification needed'; }
       setCandidate(data.transcription);
@@ -548,7 +605,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
 
   function draw(element: Element) {
     if (!commit({ type: 'add', elements: [element] }, 'student')) return;
-    if (element.kind === 'stroke' && current.current.mode === 'solve' && previousStep.current && current.current.code) {
+    if (element.kind === 'stroke' && current.current.mode === 'solve' && previousStep.current) {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => { void inspectInk(); }, 1800);
     }
@@ -582,6 +639,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   function restore(from: Board[], to: Board[]) {
     const snapshot = from.pop();
     if (!snapshot) return;
+    live.current?.cancelSketch();
     invalidateObservation();
     const previous = current.current.board;
     to.push(previous);
@@ -602,7 +660,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
     setNotice('');
     let candidateVoice: Voice | null = null;
     try {
-      const credentials = await post<{ secret: string; model: string }>('realtime', {}, code);
+      const credentials = await post<{ secret: string; model: string }>('realtime', {});
       const { voiceSession } = await import('./voice');
       candidateVoice = voiceSession(credentials.model, {
         read: () => current.current.board,
@@ -669,10 +727,10 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
   async function ask(event: FormEvent) {
     event.preventDefault();
     const prompt = question.trim();
-    if (!prompt || (frenchFocus && (turnRequest.current || micState !== 'idle'))) return;
-    if (frenchFocus) {
+    if (!prompt || (sharedTutor && (turnRequest.current))) return;
+    if (sharedTutor) {
       const draft = question;
-      if (await frenchTurn({ kind: 'text', value: prompt })) setQuestion(value => value === draft ? '' : value);
+      if (await tutorTurn({ kind: 'text', value: prompt })) setQuestion(value => value === draft ? '' : value);
       return;
     }
     setQuestion('');
@@ -684,15 +742,11 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
       speak(`Respond in ${languageNames[language]}. Subject: ${subjects[activeSubject].name}. Lesson: ${JSON.stringify(lesson?.problem ?? '')}. Mode: ${mode}. Student asks: ${JSON.stringify(prompt)}`);
       return;
     }
-    if (!code) {
-      setNotice('Enter the live AI access code to ask a free-form question. Local lessons and step checking are still available.');
-      return;
-    }
     const generation = execution.current;
     const request = ++conversation.current;
     setAsking(true);
     try {
-      const { reply, diagram } = await post<{ reply: string; diagram?: Diagram | null }>('tutor', { subject: activeSubject, question: prompt, problem: lesson?.problem ?? null, mode, language, history: turns.slice(-6).map(turn => ({ ...turn, text: turn.text.slice(0, 500) })) }, code);
+      const { reply, diagram } = await post<{ reply: string; diagram?: Diagram | null }>('tutor', { subject: activeSubject, question: prompt, problem: lesson?.problem ?? null, mode, language, history: turns.slice(-6).map(turn => ({ ...turn, text: turn.text.slice(0, 500) })) });
       if (generation !== execution.current || request !== conversation.current) return;
       if (diagram && !current.current.board.elements.some(element => element.kind === 'graph') &&
         commit({ type: 'add', elements: [{ id: crypto.randomUUID(), owner: 'tutor', kind: 'diagram', diagram }] }, 'tutor')) note('Tutor diagram drawn');
@@ -703,19 +757,19 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
     finally { if (request === conversation.current) setAsking(false); }
   }
 
-  const playingFrench = playback.status !== 'idle';
-  const listenLabel = !playingFrench && !asking && micState === 'idle' && (playback.canReplay || lesson)
+  const playingTutor = playback.status !== 'idle';
+  const listenLabel = liveState === 'off' && !playingTutor && !asking && (playback.canReplay || lesson || turns.some(turn => turn.role === 'assistant'))
     ? playback.canReplay ? 'Réécouter' : 'Écouter l’explication' : null;
   const practicePassed = practiceAttempt !== null && practiceAttempt === lesson?.practice?.answer;
   const hasNextStep = lesson !== null && mode === 'teach' && segment < lesson.segments.length - 1;
   const practiceReady = Boolean(lesson?.practice && (mode === 'solve' || segment === lesson.segments.length - 1));
   function nextStep() {
-    if (!lesson || !hasNextStep || (frenchFocus && playback.status === 'starting')) return;
+    if (!lesson || !hasNextStep || liveState === 'connecting' || liveState === 'drawing' || (sharedTutor && playback.status === 'starting')) return;
     interrupt();
     present(lesson, segment + 1, true, mode);
   }
   const frenchNextAction = hasNextStep
-    ? <button type="button" className="french-next-action" disabled={busy || asking || micState !== 'idle' || playback.status === 'starting'} onClick={nextStep}><Sparkles size={21} aria-hidden="true" /><span><strong>Étape suivante</strong><small>Continuer la leçon</small></span><ChevronRight size={19} aria-hidden="true" /></button>
+    ? <button type="button" className="french-next-action" disabled={busy || asking || playback.status === 'starting' || liveState === 'connecting' || liveState === 'drawing'} onClick={nextStep}><Sparkles size={21} aria-hidden="true" /><span><strong>Étape suivante</strong><small>Continuer la leçon</small></span><ChevronRight size={19} aria-hidden="true" /></button>
     : practiceReady && !practicePassed
       ? <a className="french-next-action" href="#lesson-practice" onClick={event => {
         const firstAnswer = practiceGroup.current?.querySelector('input');
@@ -724,12 +778,18 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
         firstAnswer.form?.scrollIntoView({ block: 'start' });
         firstAnswer.focus({ preventScroll: true });
       }}><Target size={21} aria-hidden="true" /><span><strong>Faire l’exercice</strong><small>Vérifier votre compréhension</small></span><ChevronRight size={19} aria-hidden="true" /></a>
-      : <button type="button" className="french-next-action" onClick={event => lessonDock.current?.openLessons(event.currentTarget)}><BookOpen size={21} aria-hidden="true" /><span><strong>{lesson ? 'Choisir une autre leçon' : 'Choisir une leçon'}</strong><small>Parcourir les leçons guidées</small></span><ChevronRight size={19} aria-hidden="true" /></button>;
-  const mascotPose: TutorPose = micState === 'recording' || micState === 'permission' ? 'listening' :
-    asking || busy || micState === 'processing' || playback.status === 'starting' ? 'analyzing' :
+      : frenchFocus
+        ? <button type="button" className="french-next-action" onClick={event => lessonDock.current?.openLessons(event.currentTarget)}><BookOpen size={21} aria-hidden="true" /><span><strong>{lesson ? 'Choisir une autre leçon' : 'Choisir une leçon'}</strong><small>Parcourir les leçons guidées</small></span><ChevronRight size={19} aria-hidden="true" /></button>
+        : <a className="french-next-action" href="#lesson-setup"><BookOpen size={21} aria-hidden="true" /><strong>Choisir un exercice</strong><ChevronRight size={19} aria-hidden="true" /></a>;
+  const mascotPose: TutorPose = liveState === 'drawing' ? 'drawing' : liveState === 'speaking' ? liveDrawing ? 'drawing' : 'explaining' :
+    liveState === 'connecting' ? 'analyzing' : liveState === 'listening' && !liveMuted ? 'listening' :
+    asking || busy || playback.status === 'starting' ? 'analyzing' :
     playback.status === 'speaking' ? drawingDuringSpeech ? 'drawing' : 'explaining' :
     playback.status === 'paused' ? 'explaining' : practicePassed ? 'success' : 'welcome';
-  const frenchStatus = micState === 'recording' ? 'Microphone actif' : micState === 'permission' ? 'Autorisation du microphone…' :
+  const liveStatus = { connecting: 'Connexion au direct…', listening: liveMuted ? 'Micro coupé' : 'En direct · à votre écoute',
+    drawing: 'Le tuteur prépare un croquis…', speaking: liveDrawing ? 'Le tuteur explique et dessine' : 'Le tuteur vous explique',
+    standby: liveMuted ? 'En veille · micro coupé' : 'En veille · parlez pour reprendre' } as const;
+  const frenchStatus = liveState !== 'off' ? liveStatus[liveState] :
     mascotPose === 'analyzing' ? 'Le tuteur prépare la réponse…' : playback.status === 'paused' ? 'Lecture en pause' :
     mascotPose === 'drawing' ? 'Le tuteur explique et dessine' : mascotPose === 'explaining' ? 'Le tuteur explique' :
     mascotPose === 'success' ? 'Réponse vérifiée' : 'Prêt à vous aider';
@@ -747,10 +807,11 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
         {inputNotice && <p role="status" className="notice">{inputNotice}</p>}
         <div className="panel-section"><h2>{copy('Leçons guidées', 'Guided examples')}</h2>{exampleIds.filter(id => examples[id].subject === subject).map(id => {
           const Icon = id === 'graph' ? ChartNoAxesCombined : subjectIcons[subject];
-          return <button key={id} disabled={busy} className="example" onClick={() => startDemo(id)}><Icon size={18} /><span>{examples[id].title}<small>{examples[id].prompt}</small></span></button>;
+          const example = exampleCopy(id, language);
+          return <button key={id} disabled={busy} className="example" onClick={() => startDemo(id)}><Icon size={18} /><span>{example.title}<small>{example.prompt}</small></span></button>;
         })}</div>
-        {!frenchFocus && <div className="panel-section preferences"><label htmlFor="mode">Mode</label><select id="mode" value={mode} onChange={event => { interrupt(); setMode(event.target.value as Mode); }}><option value="teach">Teach Me</option><option value="solve">Solve With Me</option></select>
-          <label htmlFor="language">Tutor language</label><select id="language" value={language} onChange={event => {
+        {!frenchFocus && <div className="panel-section preferences"><label htmlFor="mode">Mode</label><select id="mode" value={mode} disabled={liveState !== 'off'} onChange={event => { interrupt(); setMode(event.target.value as Mode); }}><option value="teach">{copy('Explique-moi', 'Teach Me')}</option><option value="solve">{copy('Résoudre avec moi', 'Solve With Me')}</option></select>
+          <label htmlFor="language">{copy('Langue du tuteur', 'Tutor language')}</label><select id="language" value={language} disabled={liveState !== 'off'} onChange={event => {
             const next = event.target.value as Language;
             interrupt();
             setLanguage(next);
@@ -770,7 +831,7 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
         </div></details>
       </aside>;
 
-  return <main className={`workspace${frenchFocus ? ' french-dashboard' : ''}`} lang={frenchFocus ? 'fr' : 'en'}>
+  return <main className={`workspace${frenchFocus ? ' french-dashboard' : sharedTutor ? ' subject-workshop' : ''}`} lang={sharedTutor ? 'fr' : 'en'}>
     <header className="workspace-header"><Link className="brand" href="/"><span className="brand-icon"><Shapes size={20} /></span>BoardIQ</Link>
       <span className="header-divider" />
       {frenchFocus ? <>
@@ -780,24 +841,32 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
         <nav className="french-header-actions" aria-label="Accès rapide">
           <a href="#lesson-board">Tableau</a><a href="#french-tutor-title">Tuteur</a>
         </nav>
-      </> : <span className="workspace-title">Learning workspace</span>}
-      {!frenchFocus && <div className="header-status" aria-live="polite"><span className={`status-dot ${voiceState !== 'off' || reading ? 'live' : ''}`} />{reading ? 'Reading note' : voiceState === 'off' ? 'Voice offline' : voiceState === 'connecting' ? 'Connecting voice' : voiceState === 'speaking' ? 'Tutor speaking' : muted ? 'Microphone muted' : 'Voice connected'}</div>}
+      </> : <span className="workspace-title">{subject === 'math' ? 'Atelier de maths' : subject === 'coding' ? 'Atelier de code' : 'Learning workspace'}</span>}
+      {!sharedTutor && <div className="header-status" aria-live="polite"><span className={`status-dot ${voiceState !== 'off' || reading ? 'live' : ''}`} />{reading ? 'Reading note' : voiceState === 'off' ? 'Voice offline' : voiceState === 'connecting' ? 'Connecting voice' : voiceState === 'speaking' ? 'Tutor speaking' : muted ? 'Microphone muted' : 'Voice connected'}</div>}
+      <nav className="french-subject-menu" aria-label={frenchFocus ? 'Choisir une matière' : 'Choose a subject'}>
+        <Link href="/learn" aria-current={subject === 'french' ? 'page' : undefined}><Languages size={16} aria-hidden="true" />Français</Link>
+        <Link href="/learn?subject=math&language=fr" aria-current={subject === 'math' ? 'page' : undefined}><ChartNoAxesCombined size={16} aria-hidden="true" />Maths</Link>
+        <Link href="/learn?subject=coding&language=fr" aria-current={subject === 'coding' ? 'page' : undefined}><Code2 size={16} aria-hidden="true" />Code</Link>
+      </nav>
+      <details className="french-account-menu">
+        <summary aria-label={frenchFocus ? 'Profil et session' : 'Profile and session'}><span className="french-avatar">N</span><span className="french-account-label">{frenchFocus ? 'Profil et session' : 'Profile and session'}</span><ChevronDown size={15} aria-hidden="true" /></summary>
+        <div className="french-account-popover">
+          <strong>{frenchFocus ? 'Espace apprenant' : 'Learner space'}</strong>
+          <p>{frenchFocus ? 'Sauvegarde locale, à votre demande' : 'Local session saved when you choose'}</p>
+          <button type="button" onClick={() => void saveCurrentSession()}><Check size={15} aria-hidden="true" />{frenchFocus ? 'Enregistrer la session' : 'Save session'}</button>
+          <button type="button" disabled={busy} onClick={() => void recover()}><RotateCcw size={15} aria-hidden="true" />{frenchFocus ? 'Restaurer la session' : 'Restore session'}</button>
+          <button type="button" onClick={() => void removeSavedSession()}>{frenchFocus ? 'Supprimer la session sauvegardée' : 'Remove saved session'}</button>
+          {frenchFocus && <>
+            <span className="french-menu-divider" />
+            <strong>Disposition du cours</strong>
+            <button type="button" aria-pressed={layoutMode === 'duo'} onClick={() => setLayoutMode('duo')}><Users size={15} aria-hidden="true" />Duo - tuteur et notes</button>
+            <button type="button" aria-pressed={layoutMode === 'focus'} onClick={() => setLayoutMode('focus')}><Focus size={15} aria-hidden="true" />Concentration - tableau et tuteur</button>
+          </>}
+          {sessionNotice && <small role="status">{sessionNotice}</small>}
+        </div>
+      </details>
     </header>
-    {!frenchFocus && <nav className="subject-nav" aria-label="Subjects">
-      {(Object.keys(subjects) as Subject[]).map(value => {
-        const Icon = subjectIcons[value];
-        return <button key={value} disabled={busy} type="button" aria-pressed={subject === value} onClick={() => {
-          if (value === subject) return;
-          if (!lesson) interrupt();
-          setSubject(value);
-          setProblem('');
-          setNotice('');
-          setInputNotice('');
-          if (window.matchMedia('(max-width: 600px)').matches) document.getElementById('lesson-setup')?.scrollIntoView({ block: 'start' });
-        }}><Icon size={17} />{subjects[value].name}</button>;
-      })}
-    </nav>}
-    <div className={`workspace-grid${frenchFocus ? ' french-workspace-grid' : ''}`}>
+    <div className={`workspace-grid${frenchFocus ? ` french-workspace-grid french-layout-${layoutMode}` : ''}`}>
       {!frenchFocus && lessonSetup}
       <section id="lesson-board" className={`board-panel${lesson ? ' board-loaded' : ''}`} aria-label={copy('Espace tableau blanc', 'Whiteboard workspace')} tabIndex={frenchFocus ? -1 : undefined}>
         <div className="board-top"><div>
@@ -826,18 +895,25 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
           {!board.elements.length && <div className="board-empty"><Pencil size={25} /><p>{copy('Esquissez une idée ou commencez une leçon.', 'Sketch an idea or start a lesson.')}</p></div>}
         </div>
         <div className="board-bottom">
-          {frenchFocus && playingFrench && <div className="mobile-board-playback">
+          {sharedTutor && playingTutor && <div className="mobile-board-playback">
             {playback.status === 'speaking' && <button type="button" className="button secondary" onClick={playback.pause}>Pause</button>}
             {playback.status === 'paused' && <button type="button" className="button secondary" onClick={playback.resume}>Reprendre</button>}
             <button type="button" className="button secondary" onClick={interrupt}>Interrompre</button>
           </div>}
           {frenchFocus && latestArtwork?.kind === 'illustration' && <details className="mobile-diagram"><summary>{latestArtwork.illustration.title}</summary><ul>{latestArtwork.illustration.panels.map((panel, index) => <li key={index}>{panel.label}</li>)}</ul></details>}
-          {latestDiagram && latestArtwork?.kind !== 'illustration' && <details className="mobile-diagram" open>
+          {latestArtwork?.kind === 'sketch' && <details className="mobile-diagram"><summary>{latestArtwork.sketch.title}</summary>
+            <ul>{latestArtwork.sketch.labels.map((label, index) => <li key={index}>{label.text}</li>)}</ul>
+            {latestArtwork.sketch.details && <>
+              {latestArtwork.sketch.details.code.length > 0 && <pre><code>{latestArtwork.sketch.details.code.join('\n')}</code></pre>}
+              <ul>{[...latestArtwork.sketch.details.equations, ...latestArtwork.sketch.details.trace].map((value, index) => <li key={index}>{value}</li>)}</ul>
+            </>}
+          </details>}
+          {latestDiagram && latestArtwork?.kind === 'diagram' && <details className="mobile-diagram" open>
             <summary>{latestDiagram.diagram.title}</summary>
             <ul>{latestDiagram.diagram.labels.map((label, index) => <li key={index}>{label}</li>)}</ul>
           </details>}
           {mode === 'solve' && lesson?.equation ? <form className="step-form" onSubmit={event => { event.preventDefault(); verify(step); }}><label className="visually-hidden" htmlFor="step">Your next equation</label><input id="step" value={step} onChange={event => setStep(event.target.value)} placeholder="Your next equation" maxLength={240} /><button className="button primary" disabled={!step.trim()}>Check step</button><button type="button" className="button secondary" disabled={observing} onClick={async () => { const status = await inspectInk(); if (status.startsWith('Write') || status.startsWith('Enter')) setNotice(status); }}>{observing ? 'Reading ink…' : 'Check ink'}</button></form>
-            : lesson?.practice && practiceReady ? <form className="practice" id={frenchFocus ? 'lesson-practice' : undefined} onSubmit={event => {
+            : lesson?.practice && practiceReady ? <form className="practice" id={sharedTutor ? 'lesson-practice' : undefined} onSubmit={event => {
               event.preventDefault();
               if (practiceChoice === null || !lesson.practice || practiceAttempt === lesson.practice.answer) return;
               const correct = practiceChoice === lesson.practice.answer;
@@ -846,14 +922,21 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
               if (correct && practiceAttempt !== null) setCorrectionCount(count => count + 1);
               note(correct ? copy('Réponse vérifiée.', 'Practice answer checked') : copy('Indice affiché.', 'Practice hint shown'));
               const feedback = correct ? lesson.practice.explanation : lesson.practice.hint;
-              if (frenchFocus) playback.play({ scenes: [{ narration: feedback, boardText: null, diagram: null }], reveal: () => { setDrawingDuringSpeech(false); setCaption(feedback); } });
+              if (sharedTutor) {
+                const narrationLanguage = source === 'local' && subject === 'coding' && language === 'ary' ? 'en' : language;
+                setCaption(feedback);
+                if (!live.current?.narrate(`Leçon : ${lesson.topic}`, feedback)) {
+                  if (live.current) stopLiveTutor();
+                  playback.play({ language: narrationLanguage, scenes: [{ narration: feedback, boardText: null, diagram: null }], reveal: () => setDrawingDuringSpeech(false) });
+                }
+              }
               else speak(`Read this practice feedback briefly in ${languageNames[language]}: ${JSON.stringify(feedback)}`);
             }}>
               <fieldset ref={practiceGroup}><legend>{lesson.practice.question}</legend>{lesson.practice.choices.map((choice, index) => <label key={index} className="practice-choice"><input type="radio" name="practice-answer" checked={practiceChoice === index} disabled={practiceAttempt === lesson.practice?.answer} onChange={() => setPracticeChoice(index)} />{choice}</label>)}</fieldset>
               <button className="button primary" disabled={practiceChoice === null || practiceAttempt === lesson.practice.answer}>{copy('Vérifier', 'Check answer')}</button>
               <p aria-live="polite" className="practice-feedback">{practiceAttempt !== null && (practiceAttempt === lesson.practice.answer ? lesson.practice.explanation : lesson.practice.hint)}</p>
             </form>
-            : !frenchFocus && <div className="lesson-actions"><span>{lesson ? `Step ${segment + 1} of ${lesson.segments.length}` : 'Open a lesson to see the first step'}</span><button className="button primary" disabled={!hasNextStep} onClick={nextStep}>Next step</button></div>}
+            : !sharedTutor && <div className="lesson-actions"><span>{lesson ? `Step ${segment + 1} of ${lesson.segments.length}` : 'Open a lesson to see the first step'}</span><button className="button primary" disabled={!hasNextStep} onClick={nextStep}>Next step</button></div>}
           {candidate && <div className="candidate"><span>Does this match your writing? <strong>{candidate}</strong></span><button className="button secondary" onClick={() => verify(candidate)}><Check size={15} /> Confirm</button><button className="button secondary" onClick={() => { setStep(candidate); setCandidate(null); }}>Edit</button></div>}
           <details className="access french-board-actions" ref={boardActions}><summary>{copy('Actions du tableau', 'Board actions')}</summary><form className="local-actions" onSubmit={event => {
             event.preventDefault();
@@ -862,18 +945,37 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
             const count = board.elements.filter(item => item.kind === 'text' && item.owner === 'student').length;
             draw({ id: crypto.randomUUID(), kind: 'text', owner: 'student', text: boardNote.trim(), position: { x: 50, y: 485 + count % 3 * 39 } });
             setBoardNote('');
-          }}><input ref={boardNoteInput} aria-label={copy('Note sur le tableau', 'Board note')} placeholder={copy('Écrivez une note', 'Write a board note')} maxLength={120} value={boardNote} onChange={event => setBoardNote(event.target.value)} /><button className="button secondary" disabled={!boardNote.trim()}>{copy('Ajouter la note', 'Add note')}</button><button type="button" className="button secondary" disabled={!board.elements.length} onClick={() => { invalidateObservation(); commit({ type: 'clear' }, 'student'); setSelected(null); }}>{copy('Effacer le tableau', 'Clear board')}</button><button type="button" className="button secondary" onClick={() => {
+          }}><input ref={boardNoteInput} aria-label={copy('Note sur le tableau', 'Board note')} placeholder={copy('Écrivez une note', 'Write a board note')} maxLength={120} value={boardNote} onChange={event => setBoardNote(event.target.value)} /><button className="button secondary" disabled={!boardNote.trim()}>{copy('Ajouter la note', 'Add note')}</button><button type="button" className="button secondary" disabled={!board.elements.length} onClick={() => {
+            live.current?.cancelSketch();
+            invalidateObservation();
+            commit({ type: 'clear' }, 'student');
+            setSelected(null);
+          }}>{copy('Effacer le tableau', 'Clear board')}</button><button type="button" className="button secondary" onClick={() => {
             const url = URL.createObjectURL(new Blob([JSON.stringify(board, null, 2)], { type: 'application/json' }));
             const link = document.createElement('a'); link.href = url; link.download = 'boardiq-board.json'; link.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
           }}>{copy('Exporter le tableau', 'Export board')}</button></form></details>
+          {sharedTutor && !frenchFocus && <details className="access workshop-notes">
+            <summary>Mes notes</summary>
+            <label htmlFor="workshop-notes" className="visually-hidden">Vos notes personnelles</label>
+            <textarea id="workshop-notes" value={studentNotes} maxLength={3000} rows={4}
+              onChange={event => setStudentNotes(event.target.value)} placeholder="Une idée ou une question à retenir…" />
+          </details>}
         </div>
       </section>
-      {frenchFocus ? <FrenchTutorSession
-        mode={tutorMode} onModeChange={changeTutorMode} pose={mascotPose} status={frenchStatus} caption={caption} notice={notice}
-        mic={{ state: micState, startedAt: recordingStartedAt, inputLevel: recording.current?.inputLevel, onToggle: () => void toggleMicrophone() }}
-        audio={{ status: playback.status, listenLabel, onListen: listenToFrench, onPause: playback.pause, onResume: playback.resume }}
+      {sharedTutor ? <TutorSession
+        level={level} onLevelChange={setLevel} mode={tutorMode} onModeChange={changeTutorMode} pose={mascotPose} status={frenchStatus} caption={caption} notice={notice}
+        audio={{ status: playback.status, listenLabel, onListen: listenToTutor, onPause: playback.pause, onResume: playback.resume }}
+        live={{ state: liveState, muted: liveMuted, audioBlocked: liveAudioBlocked, onStart: () => void startLiveTutor(),
+          onStop: stopLiveTutor, onMute: () => { if (live.current) setLiveMuted(live.current.mute()); },
+          sketchTitle: latestArtwork?.kind === 'sketch' ? latestArtwork.sketch.title : undefined,
+          missedCues: missedSketchCues, onShowFullSketch: () => {
+            live.current?.showFullSketch();
+            document.getElementById('lesson-board')?.scrollIntoView({ block: 'start' });
+          },
+          onPlay: () => void live.current?.playAudio(), disabled: busy || asking }}
         asking={asking} onInterrupt={interrupt} turns={turns} nextAction={frenchNextAction}
+        focusMode={layoutMode === 'focus'} onFocusMode={frenchFocus ? () => setLayoutMode(value => value === 'focus' ? 'duo' : 'focus') : undefined}
         composer={{ input: composer, draft: question, onChange: setQuestion, onSubmit: ask, challengeActive, onCancelChallenge: () => setChallengeActive(false) }}
       /> : <aside className="tutor-panel"><div className="tutor-title"><span className="tutor-icon"><AudioLines size={22} /></span><div><h2>BoardIQ Tutor</h2><p>Work through it together</p></div></div>
         <div className={`tutor-caption ${verdict?.verdict ?? ''}`} aria-live="polite"><span className="eyebrow">{verdict ? verdict.verdict === 'incorrect' ? 'CHECK THIS STEP' : verdict.verdict === 'correct' ? 'STEP VERIFIED' : 'STEP NEEDS CLARIFICATION' : 'TUTOR NOTE'}</span><p dir="auto">{caption}</p></div>
@@ -881,15 +983,20 @@ export function Workspace({ initialDemo, initialSubject, frenchFocus = false }: 
         <div className="voice-actions">{voiceState === 'off' || voiceState === 'connecting'
           ? <><button className="button primary" onClick={() => void connect()} disabled={voiceState === 'connecting'}><AudioLines size={17} />{voiceState === 'connecting' ? 'Connecting…' : 'Connect voice'}</button>{lesson && <button className="button secondary" onClick={readNote} disabled={voiceState === 'connecting'}>{reading ? 'Stop reading' : 'Read aloud'}</button>}</>
           : <><button className="button secondary" onClick={() => { voice.current?.session.mute(!muted); setMuted(!muted); }}><VolumeX size={16} />{muted ? 'Unmute' : 'Mute'}</button><button className="button secondary" onClick={interrupt}><Hand size={16} /> Stop</button><button className="button secondary" onClick={closeVoice}>Disconnect</button></>}</div>
-        <details className="access"><summary>Live AI access</summary><label htmlFor="access-code">Access code</label><input id="access-code" type="password" autoComplete="off" value={code} onChange={event => setCode(event.target.value)} placeholder="Enter your demo code" /><p>Used for voice, image analysis, and handwriting recognition.</p></details>
         <form className="question-form" onSubmit={ask}><label htmlFor="question">Ask a question</label><input id="question" value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} placeholder="Can you explain this differently?" /><button className="button secondary wide" disabled={!question.trim() || asking}>{asking ? 'Tutor is thinking…' : 'Send question'}</button></form>
         {turns.length > 0 && <ul className="turns" aria-label="Conversation">{turns.map((turn, index) => <li key={index} dir="auto"><strong>{turn.role === 'user' ? 'You' : 'Tutor'}</strong> {turn.text}</li>)}</ul>}
         <div className="panel-section activity"><h2>Activity</h2>{activity.length ? <ul>{activity.map((event, index) => <li key={`${event}-${index}`}><span className="activity-dot" />{event}</li>)}</ul> : <p>Lesson actions will appear here.</p>}</div>
       </aside>}
+      {frenchFocus && layoutMode === 'duo' && <aside className="french-student-notes" aria-labelledby="student-notes-title">
+        <div className="french-notes-heading"><span><Pencil size={17} aria-hidden="true" /></span><div><h2 id="student-notes-title">Mes notes</h2><p>Gardez vos idées près du tableau.</p></div></div>
+        <label className="visually-hidden" htmlFor="student-notes">Vos notes personnelles</label>
+        <textarea id="student-notes" value={studentNotes} onChange={event => setStudentNotes(event.target.value)} maxLength={3000} placeholder="Une idée, un exemple ou une question à retenir…" />
+        <small>{studentNotes.length}/3000 · Notes incluses dans la sauvegarde locale</small>
+      </aside>}
       {frenchFocus && challenge && <section className="french-challenge" aria-labelledby="french-challenge-title">
         <span className="french-challenge-icon"><Pencil size={23} aria-hidden="true" /></span>
         <div><h2 id="french-challenge-title">À votre tour</h2><p>{challenge}</p></div>
-        <button type="button" className="button primary" disabled={asking || micState !== 'idle' || busy} onClick={() => { setChallengeActive(true); changeTutorMode('text'); }}><Sparkles size={18} aria-hidden="true" />Proposer mon exemple</button>
+        <button type="button" className="button primary" disabled={asking || busy} onClick={() => { setChallengeActive(true); changeTutorMode('text'); }}><Sparkles size={18} aria-hidden="true" />Proposer mon exemple</button>
       </section>}
     </div>
     {frenchFocus && <FrenchLessonDock ref={lessonDock} activeLesson={source === 'local' ? lesson?.problem : undefined}

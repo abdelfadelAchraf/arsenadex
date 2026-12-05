@@ -19,9 +19,9 @@ Every subject has guided examples that work offline. Try tracing a loop or condi
 
 On a machine without a pnpm executable, run `npm exec --yes --package=pnpm@12.25.1 -- pnpm install --frozen-lockfile`, then `npm run dev`.
 
-For the French tutor, set `DEEPSEEK_API_KEY` in an ignored `.env.local` file and restart. Learners can immediately talk, write, or import an exercise without an access code. The server limits requests and keeps the key private. DeepSeek Flash generates narrated scenes with optional animated illustrations and a creative exercise. [DeepSeek Responses API](https://api-docs.deepseek.com/guides/responses_api/)
+For live AI, set `OPENAI_API_KEY` in an ignored `.env.local` file and restart. `OPENAI_MODEL` defaults to `gpt-6-luna`. BoardIQ keeps keys server-side and validates generated lessons and drawings.
 
-The French tutor uses browser speech synthesis. Legacy live routes use `BOARDIQ_ACCESS_CODE`. The legacy WebRTC tutor also needs `OPENAI_API_KEY` and an enabled OpenAI Realtime voice model.
+Open `/learn`, enter a name, then choose **Français**, **Maths**, or **Code** and a level. Add an optional learning goal and open the board. Select **Démarrer le direct** in the center of the bottom dock. GPT-Live 1.1 narrates while the board reveals the matching drawing steps. `OPENAI_LIVE_SKETCH_MODEL` selects the delegated model and defaults to `gpt-6-luna`. Sessions, notes, transcripts, sketches and imported supports are saved in the current browser. See the [live voice guide](docs/11-realtime-voice.md).
 
 ## Verification
 

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { Graph } from './lesson';
 import { diagramSchema, validDiagram, type Diagram } from './subjects';
 import { illustrationSchema, validIllustration, type Illustration } from './french-voice';
+import { tutorSketchSchema, type TutorSketch } from './tutor-sketch';
 
 export const width = 900;
 export const height = 620;
@@ -15,6 +16,7 @@ export type Element = { id: string; owner: 'tutor' | 'student' | 'system' } & (
   | { kind: 'graph'; graph: Graph }
   | { kind: 'diagram'; diagram: Diagram }
   | { kind: 'illustration'; illustration: Illustration }
+  | { kind: 'sketch'; sketch: TutorSketch }
   | { kind: 'highlight' | 'error'; target: string }
 );
 
@@ -28,6 +30,7 @@ const elementSchema = z.discriminatedUnion('kind', [
   elementIdentity.extend({ kind: z.literal('graph'), graph: z.object({ a: z.number().min(-100).max(100), b: z.number().min(-100).max(100), c: z.number().min(-100).max(100) }) }),
   elementIdentity.extend({ kind: z.literal('diagram'), diagram: diagramSchema.refine(validDiagram) }),
   elementIdentity.extend({ kind: z.literal('illustration'), illustration: illustrationSchema.refine(validIllustration) }),
+  elementIdentity.extend({ kind: z.literal('sketch'), sketch: tutorSketchSchema }),
   elementIdentity.extend({ kind: z.enum(['highlight', 'error']), target: z.string().max(180) }),
 ]);
 export const boardSchema = z.object({
@@ -35,7 +38,8 @@ export const boardSchema = z.object({
   revision: z.number().int().nonnegative(), studentRevision: z.number().int().nonnegative(),
 });
 export const emptyBoard: Board = { elements: [], revision: 0, studentRevision: 0 };
-export type Command = { type: 'add'; elements: Element[] } | { type: 'erase'; id: string } | { type: 'clear' };
+export type Command = { type: 'add'; elements: Element[] } | { type: 'erase'; id: string } | { type: 'clear' }
+  | { type: 'update-sketch'; id: string; sketch: TutorSketch };
 
 export function dispatch(board: Board, command: Command, actor: 'student' | 'tutor' | 'system'): Board {
   let elements: Element[];
@@ -50,6 +54,12 @@ export function dispatch(board: Board, command: Command, actor: 'student' | 'tut
     }
     if (!additions.length || board.elements.length + additions.length > 240) return board;
     elements = [...board.elements, ...additions];
+  } else if (command.type === 'update-sketch') {
+    if (actor !== 'tutor') return board;
+    const target = board.elements.find(element => element.id === command.id);
+    const sketch = tutorSketchSchema.safeParse(command.sketch);
+    if (target?.kind !== 'sketch' || target.owner !== 'tutor' || !sketch.success) return board;
+    elements = board.elements.map(element => element === target ? { ...target, sketch: sketch.data } : element);
   } else if (command.type === 'erase') {
     const target = board.elements.find(element => element.id === command.id);
     if (!target || (actor !== 'student' && target.owner !== actor)) return board;

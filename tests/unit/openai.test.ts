@@ -1,38 +1,40 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { requestFlash } from '../../src/server/deepseek';
+import { requestOpenAI } from '../../src/server/openai';
 
 const options = { schema: z.object({ reply: z.string() }), name: 'reply', instructions: 'Explain briefly.', input: [{ role: 'user', content: 'Help' }] as const, tokenLimit: 500 };
 const message = (text: string) => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
-const response = (...output: object[]) => Response.json({ object: 'response', status: 'completed', output });
+const response = (...output: object[]) => Response.json({ object: 'response', status: 'completed', output,
+  output_text: output.flatMap(item => 'content' in item && Array.isArray(item.content) ? item.content : []).find(item => 'type' in item && item.type === 'output_text')?.text ?? '' });
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-it('uses the DeepSeek key and Flash Responses payload for a multimodal request', async () => {
-  vi.stubEnv('DEEPSEEK_API_KEY', 'example-deepseek-key');
+it('uses the OpenAI key and configured Responses model for a multimodal request', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'example-openai-key');
+  vi.stubEnv('OPENAI_MODEL', 'gpt-5.4-mini');
   const image = { type: 'input_image' as const, detail: 'auto' as const, image_url: 'data:image/png;base64,AA==' };
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
-    expect(url).toBe('https://api.deepseek.com/responses');
-    expect(new Headers(init.headers).get('authorization')).toBe('Bearer example-deepseek-key');
+    expect(url).toBe('https://api.openai.com/v1/responses');
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer example-openai-key');
     expect(JSON.parse(String(init.body))).toMatchObject({
-      model: 'deepseek-flash', reasoning: { effort: 'none' }, max_output_tokens: 500,
+      model: 'gpt-5.4-mini', reasoning: { effort: 'low' }, max_output_tokens: 500,
       input: [{ role: 'user', content: [image] }], text: { format: { type: 'json_schema', name: 'reply' } },
     });
     return response(message('{"reply":"Hint"}'));
   });
   vi.stubGlobal('fetch', fetch);
-  await expect(requestFlash({ ...options, input: [{ role: 'user', content: [image] }] })).resolves.toEqual({ reply: 'Hint' });
+  await expect(requestOpenAI({ ...options, input: [{ role: 'user', content: [image] }] })).resolves.toEqual({ reply: 'Hint' });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it('passes exact verification results back with tools disabled on the final turn', async () => {
-  vi.stubEnv('DEEPSEEK_API_KEY', 'example-deepseek-key');
+  vi.stubEnv('OPENAI_API_KEY', 'example-openai-key');
   const toolCall = { type: 'function_call', name: 'check_solution_step', call_id: 'call_1', arguments: '{"before":"3x + 5 = 14","after":"3x = 14 + 5"}' };
   const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
     .mockResolvedValueOnce(response(toolCall))
     .mockResolvedValueOnce(response(message('{"reply":"Check the sign."}')));
   vi.stubGlobal('fetch', fetch);
-  await requestFlash({ ...options, input: [...options.input], allowVerifier: true });
+  await requestOpenAI({ ...options, input: [...options.input], allowVerifier: true });
   expect(fetch).toHaveBeenCalledTimes(2);
   const body = JSON.parse(String(fetch.mock.calls[1][1].body));
   expect(body.tool_choice).toBe('none');
@@ -40,18 +42,17 @@ it('passes exact verification results back with tools disabled on the final turn
 });
 
 it('rejects provider output that fails the response schema without retrying', async () => {
-  vi.stubEnv('DEEPSEEK_API_KEY', 'example-deepseek-key');
+  vi.stubEnv('OPENAI_API_KEY', 'example-openai-key');
   const fetch = vi.fn().mockResolvedValue(response(message('{"reply":42}')));
   vi.stubGlobal('fetch', fetch);
-  await expect(requestFlash({ ...options, input: [...options.input] })).rejects.toThrow(z.ZodError);
+  await expect(requestOpenAI({ ...options, input: [...options.input] })).rejects.toThrow(z.ZodError);
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it('never falls back to the OpenAI key for DeepSeek', async () => {
-  vi.stubEnv('DEEPSEEK_API_KEY', undefined);
-  vi.stubEnv('OPENAI_API_KEY', 'example-openai-key');
+it('requires the OpenAI key and does not send an unauthenticated request', async () => {
+  vi.stubEnv('OPENAI_API_KEY', undefined);
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
-  await expect(requestFlash({ ...options, input: [...options.input] })).rejects.toThrow('Missing DeepSeek API key');
+  await expect(requestOpenAI({ ...options, input: [...options.input] })).rejects.toThrow('Missing OpenAI API key');
   expect(fetch).not.toHaveBeenCalled();
 });

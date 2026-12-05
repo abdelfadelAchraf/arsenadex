@@ -1,12 +1,17 @@
 import { Workspace } from '@/components/workspace';
-import { isExample } from '@/domain/examples';
+import { StudioEntry } from '@/components/studio-entry';
+import { examples, isExample } from '@/domain/examples';
 import { subjectSchema } from '@/domain/subjects';
+import { languageSchema } from '@/domain/lesson';
 
-export default async function Learn({ searchParams }: { searchParams: Promise<{ demo?: string; subject?: string }> }) {
-  const { demo, subject } = await searchParams;
+export default async function Learn({ searchParams }: { searchParams: Promise<{ demo?: string; subject?: string; language?: string }> }) {
+  const { demo, subject, language } = await searchParams;
   const selected = subjectSchema.safeParse(subject);
   const example = isExample(demo) ? demo : null;
-  const initialSubject = selected.success ? selected.data : 'french';
-  const frenchFocus = example ? example === 'imperfect' || example === 'adjective' : initialSubject === 'french';
-  return <Workspace key={`${demo ?? ''}:${subject ?? ''}`} initialDemo={example} initialSubject={initialSubject} frenchFocus={frenchFocus} />;
+  const initialSubject = example ? examples[example].subject : selected.success ? selected.data : 'french';
+  const frenchFocus = initialSubject === 'french';
+  const parsedLanguage = languageSchema.safeParse(language);
+  const initialLanguage = frenchFocus ? 'fr' : parsedLanguage.success ? parsedLanguage.data : initialSubject === 'english' ? 'en' : 'fr';
+  if (initialSubject !== 'english') return <StudioEntry initialSubject={initialSubject} initialDemo={example} />;
+  return <Workspace key={`${demo ?? ''}:${subject ?? ''}:${initialLanguage}`} initialDemo={example} initialSubject={initialSubject} initialLanguage={initialLanguage} frenchFocus={frenchFocus} />;
 }

@@ -99,6 +99,14 @@
   border-color: #e6dcf2;
   box-shadow: 0 1px 2px #34215112;
 }
+.boardiq-session-level { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px 0; font-size: .86rem; }
+.boardiq-session-level select { min-width: 0; width: auto; max-width: 72%; padding: 6px 9px; border: 1px solid var(--session-border); border-radius: 9px; color: var(--session-ink); background: #fff; font-size: .86rem; }
+.boardiq-session-level select:focus-visible { outline: 2px solid #7351bc; outline-offset: 2px; }
+.subject-workshop .french-voice-stage { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
+.subject-workshop .french-voice-wave { display: none; }
+.subject-workshop .boardiq-session .french-next-action { margin-top: 12px; }
+.workshop-notes textarea { width: 100%; margin-top: 8px; resize: vertical; }
+.mobile-diagram pre { overflow-x: auto; max-width: 100%; font-size: .86rem; }
 
 .boardiq-session-presence {
   position: relative;

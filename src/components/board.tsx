@@ -1,11 +1,12 @@
 'use client';
 
 import katex from 'katex';
-import { useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { height, width, type Board, type Element, type Point, type Shape } from '@/domain/board';
 import type { Graph } from '@/domain/lesson';
 import type { Diagram } from '@/domain/subjects';
 import { StoryIllustration, storyFrame } from './illustration';
+import { LiveTutorSketch, sketchFrame } from './tutor-sketch';
 
 export type DrawingTool = 'pointer' | 'pen' | 'eraser' | Shape;
 
@@ -91,28 +92,39 @@ function bounds(element: Element) {
   if (element.kind === 'graph') return { x: 455, y: 83, w: 402, h: 322 };
   if (element.kind === 'diagram') return { x: 467, y: 88, w: 376, h: element.diagram.labels.length === 3 ? 296 : 220 };
   if (element.kind === 'illustration') return storyFrame;
+  if (element.kind === 'sketch') return sketchFrame;
   if (element.kind === 'shape') return { x: Math.min(element.start.x, element.end.x) - 6, y: Math.min(element.start.y, element.end.y) - 6, w: Math.abs(element.end.x - element.start.x) + 12, h: Math.abs(element.end.y - element.start.y) + 12 };
   return null;
 }
 
-export function Whiteboard({ board, tool, onDraw, onSelect, onErase, selected, zoom, onEditStart, french = false, paused = false, visualCue = 0 }: {
+export function Whiteboard({ board, tool, onDraw, onSelect, onErase, selected, zoom, onEditStart, french = false, paused = false, visualCue = 0, fitViewport = false }: {
   board: Board; tool: DrawingTool; onDraw: (element: Element) => void; onSelect: (id: string) => void;
   onErase?: (id: string) => void;
   selected: string | null; zoom: number; onEditStart: () => void;
-  french?: boolean; paused?: boolean; visualCue?: number;
+  french?: boolean; paused?: boolean; visualCue?: number; fitViewport?: boolean;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const active = useRef<{ id: number; points: Point[] } | null>(null);
   const [draft, setDraft] = useState<Point[]>([]);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 600px)');
+    const update = () => setCompact(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const getPoint = (event: PointerEvent<SVGSVGElement>) => {
     const matrix = svg.current?.getScreenCTM();
     const point = matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()) : new DOMPoint();
     return { x: Math.min(width, Math.max(0, point.x)), y: Math.min(height, Math.max(0, point.y)) };
   };
   const path = (points: Point[]) => points.map(p => `${p.x},${p.y}`).join(' ');
-  const elements = french ? [...board.elements.filter(item => item.owner !== 'student'), ...board.elements.filter(item => item.owner === 'student')] : board.elements;
-  const latestVisual = board.elements.findLast(item => item.kind === 'illustration' || item.kind === 'diagram');
-  return <div className={`board-scroll${paused ? ' board-paused' : ''}`}><svg ref={svg} className={tool === 'pointer' ? 'canvas' : `canvas drawing${tool === 'eraser' ? ' erasing' : ''}`} viewBox={`0 0 ${width} ${height}`} style={{ width: `${zoom * 100}%` }} aria-label={french ? 'Tableau partagé' : 'Shared learning board'}
+  const elements = [...board.elements.filter(item => item.owner !== 'student'), ...board.elements.filter(item => item.owner === 'student')];
+  const latestVisual = board.elements.findLast(item => item.kind === 'illustration' || item.kind === 'diagram' || item.kind === 'sketch');
+  const frame = compact && fitViewport && latestVisual ? bounds(latestVisual) : null;
+  const viewBox = frame ? `${frame.x - 12} ${frame.y - 20} ${frame.w + 24} ${frame.h + 40}` : `0 0 ${width} ${height}`;
+  return <div className={`board-scroll${paused ? ' board-paused' : ''}`}><svg ref={svg} className={tool === 'pointer' ? 'canvas' : `canvas drawing${tool === 'eraser' ? ' erasing' : ''}`} viewBox={viewBox} style={{ width: fitViewport ? `min(${zoom * 100}%, ${zoom * 113}dvh)` : `${zoom * 100}%` }} aria-label={french ? 'Tableau partagé' : 'Shared learning board'}
     onPointerDown={event => {
       if (tool === 'pointer' || tool === 'eraser' || active.current || event.button !== 0) return;
       onEditStart();
@@ -140,7 +152,7 @@ export function Whiteboard({ board, tool, onDraw, onSelect, onErase, selected, z
     onPointerCancel={() => { active.current = null; setDraft([]); }}>
     <defs><marker id="arrow-tip" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#314ee8" /></marker></defs>
     {elements.map(element => {
-      if ((element.kind === 'diagram' || element.kind === 'illustration') && element !== latestVisual) return null;
+      if ((element.kind === 'diagram' || element.kind === 'illustration' || element.kind === 'sketch') && element !== latestVisual) return null;
       const frame = bounds(element);
       if ('target' in element) {
         const target = board.elements.find(item => item.id === element.target);
@@ -158,6 +170,7 @@ export function Whiteboard({ board, tool, onDraw, onSelect, onErase, selected, z
         {element.kind === 'graph' && <GraphPlot graph={element.graph} />}
         {element.kind === 'diagram' && <TutorDiagram diagram={element.diagram} />}
         {element.kind === 'illustration' && <StoryIllustration key={visualCue} drawing={element.illustration} />}
+        {element.kind === 'sketch' && <LiveTutorSketch sketch={element.sketch} />}
       </g>;
     })}
     {draft.length > 0 && (tool === 'pen' ? <polyline points={path(draft)} fill="none" stroke="#162546" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />

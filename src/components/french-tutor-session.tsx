@@ -1,30 +1,40 @@
 'use client';
 
-import { ArrowUp, AudioLines, Keyboard, Lightbulb, MessageSquare, Mic, Pause, Play, RotateCcw, Square, X } from 'lucide-react';
+import { ArrowUp, AudioLines, Keyboard, Lightbulb, MessageSquare, Mic, MicOff, Pause, Pencil, Play, RotateCcw, Square } from 'lucide-react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
-import { maxRecordingSeconds } from '@/domain/french-voice';
+import { tutorLevelSchema, type TutorLevel } from '@/domain/subjects';
 import { TutorMascot, type TutorPose } from './tutor-mascot';
 import { VoiceSessionPresence, type VoiceSessionMode } from './ui/voice-session';
+import type { LiveTutorState } from './live-tutor';
 
 type TutorSessionProps = {
+  level: TutorLevel;
+  onLevelChange: (level: TutorLevel) => void;
   mode: VoiceSessionMode;
   onModeChange: (mode: VoiceSessionMode) => void;
   pose: TutorPose;
   status: string;
   caption: string;
   notice: string;
-  mic: {
-    state: 'idle' | 'permission' | 'recording' | 'processing';
-    startedAt?: number;
-    inputLevel?: () => number;
-    onToggle: () => void;
-  };
   audio: {
     status: 'idle' | 'starting' | 'speaking' | 'paused';
     listenLabel: string | null;
     onListen: () => void;
     onPause: () => void;
     onResume: () => void;
+  };
+  live: {
+    state: LiveTutorState;
+    muted: boolean;
+    audioBlocked: boolean;
+    disabled: boolean;
+    sketchTitle?: string;
+    missedCues: boolean;
+    onShowFullSketch: () => void;
+    onStart: () => void;
+    onStop: () => void;
+    onMute: () => void;
+    onPlay: () => void;
   };
   asking: boolean;
   onInterrupt: () => void;
@@ -38,17 +48,21 @@ type TutorSessionProps = {
   };
   turns: ReadonlyArray<{ role: 'user' | 'assistant'; text: string }>;
   nextAction: ReactNode;
+  focusMode?: boolean;
+  onFocusMode?: () => void;
 };
 
-export function FrenchTutorSession({
-  mode, onModeChange, pose, status, caption, notice, mic, audio, asking, onInterrupt, composer, turns, nextAction,
+export function TutorSession({
+  level, onLevelChange, mode, onModeChange, pose, status, caption, notice, audio, live, asking, onInterrupt, composer, turns, nextAction, focusMode, onFocusMode,
 }: TutorSessionProps) {
   const textMode = mode === 'text';
-  const preparing = mic.state === 'processing' || asking || pose === 'analyzing';
-  const capturing = mic.state === 'permission' || mic.state === 'recording';
+  const preparing = asking || pose === 'analyzing';
   const playing = audio.status !== 'idle';
-  const working = playing || asking || mic.state === 'processing';
-  const orbState = mic.state === 'permission' ? 'connecting' : mic.state === 'recording' ? 'listening'
+  const working = playing || asking;
+  const liveActive = live.state !== 'off';
+  const orbState = live.state === 'connecting' ? 'connecting'
+    : live.state === 'speaking' ? 'speaking' : live.state === 'drawing' ? 'thinking'
+      : liveActive && live.muted ? 'muted' : live.state === 'listening' ? 'listening'
     : audio.status === 'speaking' ? 'speaking' : audio.status === 'paused' ? 'muted' : preparing ? 'thinking' : 'idle';
 
   return <aside className="tutor-panel boardiq-session" aria-labelledby="french-tutor-title" data-mode={mode} data-session-state={orbState}>
@@ -58,20 +72,36 @@ export function FrenchTutorSession({
         <h2 id="french-tutor-title">Tuteur BoardIQ</h2>
         <p className="boardiq-session-status" aria-live="polite"><span aria-hidden="true" />{status}</p>
       </div>
+      {onFocusMode && <button type="button" className="icon-button french-focus-toggle" aria-pressed={focusMode} aria-label={focusMode ? 'Quitter le mode concentration' : 'Mode concentration'} title={focusMode ? 'Quitter le mode concentration' : 'Mode concentration'} onClick={onFocusMode}><span aria-hidden="true">{focusMode ? '↙' : '⛶'}</span></button>}
     </header>
     <div className="boardiq-session-mode" role="group" aria-label="Mode de question">
       <button type="button" aria-pressed={!textMode} onClick={() => onModeChange('voice')}><AudioLines size={16} aria-hidden="true" />Voix</button>
       <button type="button" aria-pressed={textMode} onClick={() => onModeChange('text')}><Keyboard size={16} aria-hidden="true" />Texte</button>
     </div>
+    <label className="boardiq-session-level" htmlFor="tutor-level">
+      <span>Niveau</span>
+      <select id="tutor-level" value={level} disabled={liveActive || asking} onChange={event => {
+        const selection = tutorLevelSchema.safeParse(event.target.value);
+        if (selection.success) onLevelChange(selection.data);
+      }}>
+        <option value="beginner">Débutant</option>
+        <option value="intermediate">Intermédiaire</option>
+        <option value="advanced">Avancé</option>
+      </select>
+    </label>
 
     {!textMode && <div className="french-voice-stage">
       <AudioLines className="french-voice-wave" size={50} aria-hidden="true" />
-      <VoiceSessionPresence state={orbState} startedAt={mic.startedAt} maxSeconds={maxRecordingSeconds} inputLevel={mic.inputLevel} />
+      <VoiceSessionPresence state={orbState} maxSeconds={20} />
       <AudioLines className="french-voice-wave" size={50} aria-hidden="true" />
     </div>}
     <div className="boardiq-session-caption">
       <span><Lightbulb size={16} aria-hidden="true" />Explication</span>
-      <p dir="auto" aria-live="polite">{caption}</p>
+      <p dir="auto" aria-live={liveActive ? 'off' : 'polite'}>{caption}</p>
+      {live.sketchTitle && <a className="boardiq-live-board-link" href="#lesson-board">
+        <Pencil size={15} aria-hidden="true" />{live.sketchTitle} · Voir le croquis
+      </a>}
+      {live.missedCues && <div><button type="button" className="boardiq-session-link" onClick={live.onShowFullSketch}>Voir le croquis complet</button></div>}
     </div>
     {notice && <p role="status" className="notice">{notice}</p>}
 
@@ -81,15 +111,29 @@ export function FrenchTutorSession({
         <div className="boardiq-session-input">
           <input ref={composer.input} id="question" value={composer.draft} onChange={event => composer.onChange(event.target.value)} maxLength={500}
             placeholder={composer.challengeActive ? 'Écrivez votre phrase…' : 'Un autre exemple ?'} />
-          <button type="submit" className="boardiq-session-button boardiq-session-primary" disabled={!composer.draft.trim() || asking || mic.state !== 'idle'} aria-label="Envoyer" title="Envoyer"><ArrowUp size={19} aria-hidden="true" /></button>
+          <button type="submit" className="boardiq-session-button boardiq-session-primary" disabled={!composer.draft.trim() || asking} aria-label="Envoyer" title="Envoyer"><ArrowUp size={19} aria-hidden="true" /></button>
         </div>
         {composer.challengeActive && <button type="button" className="boardiq-session-link" onClick={composer.onCancelChallenge}>Revenir à une question</button>}
       </form>}
 
-      {(!textMode || working || audio.listenLabel) && <div className="boardiq-session-actions">
-        {mic.state === 'recording' && <button type="button" className="boardiq-session-button boardiq-session-primary" onClick={mic.onToggle}><ArrowUp size={17} aria-hidden="true" />Envoyer ma question</button>}
-        {capturing && <button type="button" className="boardiq-session-button" onClick={onInterrupt}><X size={16} aria-hidden="true" />Annuler l’enregistrement</button>}
-        {!textMode && !capturing && !working && <button type="button" className="boardiq-session-button boardiq-session-primary" onClick={mic.onToggle}><Mic size={17} aria-hidden="true" />Parler</button>}
+      {!textMode && liveActive && <div className="boardiq-session-actions">
+        {live.state !== 'connecting' && <button type="button" className="boardiq-session-button" aria-pressed={live.muted} onClick={live.onMute}>
+          {live.muted ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+          {live.muted ? 'Réactiver le micro' : 'Couper le micro'}
+        </button>}
+        <button type="button" className="boardiq-session-button" onClick={live.onStop}>
+          <Square size={14} aria-hidden="true" />{live.state === 'connecting' ? 'Annuler' : 'Terminer le direct'}
+        </button>
+        {live.audioBlocked && <button type="button" className="boardiq-session-button boardiq-session-primary" onClick={live.onPlay}>
+          <Play size={16} aria-hidden="true" />Activer le son
+        </button>}
+      </div>}
+      {!textMode && liveActive && !live.muted && live.state !== 'connecting' && <p className="boardiq-live-hint">Posez une question à tout moment, même pendant l’explication.</p>}
+
+      {!liveActive && (!textMode || working || audio.listenLabel) && <div className="boardiq-session-actions">
+        {!textMode && !working &&
+          <button type="button" className="boardiq-session-button boardiq-session-primary" disabled={live.disabled} onClick={live.onStart}><AudioLines size={17} aria-hidden="true" />Démarrer le direct</button>
+        }
         {audio.status === 'speaking' && <button type="button" className="boardiq-session-button" onClick={audio.onPause}><Pause size={15} aria-hidden="true" />Pause</button>}
         {audio.status === 'paused' && <button type="button" className="boardiq-session-button" onClick={audio.onResume}><Play size={15} aria-hidden="true" />Reprendre</button>}
         {working && <button type="button" className="boardiq-session-button" onClick={onInterrupt}><Square size={14} aria-hidden="true" />Interrompre</button>}

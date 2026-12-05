@@ -3,10 +3,10 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-const { BOARDIQ_SMOKE_URL, BOARDIQ_ACCESS_CODE } = process.env;
-if (!BOARDIQ_SMOKE_URL || !BOARDIQ_ACCESS_CODE) {
+const { BOARDIQ_SMOKE_URL } = process.env;
+if (!BOARDIQ_SMOKE_URL || !process.env.OPENAI_API_KEY) {
   process.exitCode = 1;
-  console.error('Set BOARDIQ_SMOKE_URL and BOARDIQ_ACCESS_CODE in the environment before running the live smoke test.');
+  console.error('Set BOARDIQ_SMOKE_URL and OPENAI_API_KEY in the environment before running the live smoke test.');
 } else {
   const base = new URL(BOARDIQ_SMOKE_URL);
   if (base.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(base.hostname)) {
@@ -14,7 +14,7 @@ if (!BOARDIQ_SMOKE_URL || !BOARDIQ_ACCESS_CODE) {
   }
   async function check(route, data) {
     const start = performance.now();
-    const headers = { 'Content-Type': 'application/json', 'x-boardiq-code': BOARDIQ_ACCESS_CODE };
+    const headers = { 'Content-Type': 'application/json' };
     const bypass = process.env.BOARDIQ_VERCEL_BYPASS;
     if (bypass) headers['x-vercel-protection-bypass'] = bypass;
     const response = await fetch(new URL(`/api/${route}`, base), {

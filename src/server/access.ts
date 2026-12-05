@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 
 const attempts = new Map<string, { started: number; count: number }>();
@@ -13,8 +12,8 @@ export function result<T>(data: T) {
   return NextResponse.json(data, { headers: { 'Cache-Control': 'no-store' } });
 }
 
-export function authorizeFrench(request: Request) {
-  if (process.env.BOARDIQ_DEMO_MODE === 'true' || !process.env.DEEPSEEK_API_KEY) {
+export function authorizeFrench(request: Request, apiKey = process.env.OPENAI_API_KEY?.trim()) {
+  if (process.env.BOARDIQ_DEMO_MODE === 'true' || !apiKey) {
     return failure('Le tuteur en direct est indisponible. Les leçons guidées restent accessibles.', 503);
   }
   const origin = request.headers.get('origin');
@@ -35,10 +34,11 @@ export function authorizeFrench(request: Request) {
 
 export function authorize(request: Request, language: 'en' | 'fr' = 'en') {
   const fr = language === 'fr';
-  const code = process.env.BOARDIQ_ACCESS_CODE;
-  if (process.env.BOARDIQ_DEMO_MODE === 'true' || !code || code.length < 12) {
+  if (process.env.BOARDIQ_DEMO_MODE === 'true') {
     return failure(fr ? 'Le tuteur en direct est indisponible. Les leçons guidées restent accessibles.' : 'Live AI is unavailable. You can still use the local demos.', 503);
   }
+  const origin = request.headers.get('origin');
+  if (origin && origin !== new URL(request.url).origin) return failure(fr ? 'Cette demande doit venir de BoardIQ.' : 'This request must come from BoardIQ.', 403);
   const now = Date.now();
   if (attempts.size > 512) {
     for (const [key, entry] of attempts) if (now - entry.started >= 60_000) attempts.delete(key);
@@ -49,9 +49,6 @@ export function authorize(request: Request, language: 'en' | 'fr' = 'en') {
   const current = previous && now - previous.started < 60_000 ? previous : { started: now, count: 0 };
   if (++current.count > 20) return failure(fr ? 'Trop de demandes. Réessayez dans une minute.' : 'Too many live requests. Wait a minute and try again.', 429);
   attempts.set(source, current);
-  const supplied = Buffer.from(request.headers.get('x-boardiq-code') ?? '');
-  const expected = Buffer.from(code);
-  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return failure(fr ? 'Saisissez le code d’accès au tuteur.' : 'Enter the live AI access code.', 401);
   return null;
 }
 
