@@ -8,6 +8,8 @@ import { accessSessionStore, readSession } from './persistence';
 const mediaSchema = z.object({
   name: z.string().max(160),
   image: z.string().max(4_000_050).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/),
+  generated: z.boolean().optional(),
+  boardId: z.string().uuid().optional(),
 });
 export const studioHistorySchema = z.object({
   id: z.string().uuid(),
@@ -15,6 +17,7 @@ export const studioHistorySchema = z.object({
   role: z.enum(['user', 'assistant', 'lesson', 'media']),
   text: z.string().max(2200),
   visual: boardSchema.optional(),
+  scene: z.string().max(16_000_000).optional(),
   media: mediaSchema.optional(),
 });
 export type StudioEntry = z.infer<typeof studioHistorySchema>;
@@ -26,6 +29,7 @@ export const studioSessionSchema = z.object({
   mode: modeSchema.default('teach'),
   goal: z.string().trim().max(500),
   updated: z.number(),
+  scene: z.string().max(16_000_000).default(''),
   board: boardSchema,
   history: z.array(studioHistorySchema).max(180),
   notes: z.string().max(3000),
@@ -39,14 +43,27 @@ export type StudioProfile = Pick<StudioSession, 'name' | 'subject' | 'level' | '
 const prefix = 'studio:';
 const pending = new Map<string, Promise<unknown>>();
 
-export function saveStudio(session: StudioSession) {
-  const key = prefix + session.id;
+function writeStudio<T>(id: string, operation: (store: IDBObjectStore, key: string) => IDBRequest<T>) {
+  const key = prefix + id;
   const write = (pending.get(key) ?? Promise.resolve()).catch(() => {}).then(() =>
-    accessSessionStore('readwrite', store => store.put(session, key)));
+    accessSessionStore('readwrite', store => operation(store, key)));
   pending.set(key, write);
   const release = () => { if (pending.get(key) === write) pending.delete(key); };
   void write.then(release, release);
   return write;
+}
+
+export function saveStudio(session: StudioSession) {
+  return writeStudio(session.id, (store, key) => {
+    const existing = store.getKey(key);
+    // A tab left open before deletion must not recreate the session on autosave.
+    existing.onsuccess = () => { if (existing.result !== undefined) store.put(session, key); };
+    return existing;
+  });
+}
+
+export function deleteStudio(id: string) {
+  return writeStudio(id, (store, key) => store.delete(key));
 }
 
 export async function listStudios() {
@@ -62,11 +79,11 @@ export async function listStudios() {
 export async function createStudio(id: string, profile: StudioProfile, demo: Example | null, restore: boolean): Promise<StudioSession> {
   const previous = restore ? await readSession(profile.subject) : null;
   const session = studioSessionSchema.parse({
-    ...profile, id, updated: Date.now(), board: previous?.board ?? emptyBoard,
+    ...profile, id, updated: Date.now(), scene: '', board: previous?.board ?? emptyBoard,
     history: [], notes: previous?.notes ?? '', reference: previous?.lesson?.problem ?? '',
     demo: previous ? null : demo, step: 0,
   });
-  await saveStudio(session);
+  await writeStudio(id, (store, key) => store.put(session, key));
   return session;
 }
 

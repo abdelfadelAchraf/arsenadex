@@ -1,6 +1,18 @@
 # Progress tracker
 
+## Studio text, illustrations, and session deletion
+
+The studio streams typed tutor replies with recent session context and works without microphone permission. Both tutor modes can request a validated sketch and an optional GPT Image illustration. Image generation runs independently of narration and text streaming. The finished image is saved in local history and can be located on the Excalidraw canvas. The voice prompt now opens substantive answers with a short explanation and uses a shorter acknowledgement delay while the sketch is prepared. The sessions list supports confirmed deletion. IndexedDB autosave checks that the session exists before writing.
+
+Strict TypeScript passed. Browser checks and paid provider calls were deferred. Actual first reply timing and image generation latency remain unmeasured.
+
+## BoardIQ visual identity
+
+The studio welcome screen and alternate workspace use the supplied horizontal SVG logo. The studio toolbar uses the matching symbol, and the browser and Apple icons come from the same kit. The studio uses the kit's green, purple, mint, and cream, and the welcome preview uses a French translation of the tagline. Strict TypeScript passed. Browser appearance and icon rendering remain to be checked.
+
 ## Studio interface corrections
+
+The Excalidraw adapter now builds complete native freehand elements for tutor sketches, migrated strokes, triangles, and graph curves. Excalidraw 0.18.1 passes freehand elements through its converter, and its renderer reads `groupIds.length` on every visible element. The adapter now supplies the group list, dimensions, and element metadata before insertion. It keeps stable IDs when revealing sketch steps and skips saving the editor's temporary scene while it loads. Strict TypeScript passed. Browser verification of opening and resuming a session and revealing a live sketch is pending.
 
 Applied Excalidraw-inspired whiteboard ideas selectively: keep the canvas central, make the drawing appear in small cumulative steps, and make progress visible. For a task delegated for drawing, the Responses API now requires the validated `draw_teaching_sketch` tool call, so it cannot finish with text alone. The live model is prompted to delegate on substantive teaching turns where a subject-aware visual helps. The live sketch pipeline queues multiple cue matches instead of revealing all of them in one update. If the spoken transcript uses different wording, it reveals one validated step at a time while audio is playing instead of leaving the board blank; the learner can still reveal the complete sketch on demand. Each sketch now displays its current step count. This change has not been browser-verified yet.
 

@@ -1,11 +1,12 @@
 'use client';
 
-import { ArrowLeft, ArrowRight, BookOpen, Check, Clock3, Code2, Languages, Plus, Shapes, Sigma } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Check, Clock3, Code2, Languages, Plus, Sigma, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Example } from '@/domain/examples';
 import type { LiveSubject, TutorLevel } from '@/domain/subjects';
+import { BoardIQLogo } from './boardiq-logo';
 import { TutorMascot } from './tutor-mascot';
-import { createStudio, listStudios, studioLevels, studioSubjects, type StudioSession } from './studio-storage';
+import { createStudio, deleteStudio, listStudios, studioLevels, studioSubjects, type StudioSession } from './studio-storage';
 import { StudioBoard } from './studio-board';
 
 const subjectIcons = { french: Languages, math: Sigma, coding: Code2 };
@@ -24,6 +25,9 @@ export function StudioEntry({ initialSubject, initialDemo }: { initialSubject: L
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState('');
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [libraryNotice, setLibraryNotice] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -65,6 +69,22 @@ export function StudioEntry({ initialSubject, initialDemo }: { initialSubject: L
     catch { setNotice('Impossible de relire les sessions enregistrées.'); }
   }
 
+  async function removeSession(record: StudioSession) {
+    if (deleting) return;
+    setDeleting(record.id);
+    setLibraryNotice('');
+    try {
+      await deleteStudio(record.id);
+      setSessions(items => items.filter(item => item.id !== record.id));
+      setConfirmDelete(null);
+      setLibraryNotice('Session supprimée.');
+    } catch {
+      setLibraryNotice('Impossible de supprimer cette session. Réessayez.');
+    } finally {
+      setDeleting(null);
+    }
+  }
+
   async function advance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!name.trim() || creating) return;
@@ -89,7 +109,7 @@ export function StudioEntry({ initialSubject, initialDemo }: { initialSubject: L
 
   return <main className="studio-entry">
     <header className="studio-entry-header">
-      <a className="studio-brand" href="/learn"><span><Shapes size={23} /></span>BoardIQ</a>
+      <a className="studio-brand" href="/learn" aria-label="BoardIQ, accueil"><BoardIQLogo /></a>
       <span className="studio-entry-local"><Clock3 size={15} />Sessions sur cet appareil</span>
     </header>
     <div className="studio-entry-layout">
@@ -102,7 +122,7 @@ export function StudioEntry({ initialSubject, initialDemo }: { initialSubject: L
         {loading ? <p role="status">Chargement de votre espace…</p> : <form onSubmit={advance}>
           {step === 0 && <>
             <h1>Bienvenue dans votre atelier.</h1>
-            <p>Un tableau pour poser vos questions à voix haute et suivre l’explication du tuteur.</p>
+            <p>Posez vos questions à l’oral ou à l’écrit et suivez l’explication du tuteur sur le tableau.</p>
             <label htmlFor="studio-name">Votre prénom</label>
             <input id="studio-name" autoComplete="given-name" required maxLength={48} placeholder="Ex. Nadia"
               value={name} onChange={event => setName(event.target.value)} />
@@ -146,15 +166,31 @@ export function StudioEntry({ initialSubject, initialDemo }: { initialSubject: L
       <aside className="studio-entry-aside">
         <div className="studio-preview" aria-label="Aperçu du tableau">
           <TutorMascot pose="explaining" />
-          <div className="studio-preview-note"><PencilDiagram /><strong>Une idée, un dessin.</strong><span>Suivez le trait pendant que le tuteur explique.</span></div>
+          <div className="studio-preview-note"><PencilDiagram /><strong>Voir. Comprendre. Résoudre.</strong><span>Suivez le trait pendant que le tuteur explique.</span></div>
         </div>
         <section className="studio-library" aria-labelledby="studio-library-title">
           <h2 id="studio-library-title"><BookOpen size={18} /> Mes sessions</h2>
           {!sessions.length && <p>Vos sessions apparaîtront ici pour reprendre une explication.</p>}
-          {sessions.map(record => <button type="button" key={record.id} className="studio-saved" onClick={() => open(record)}>
-            <span><strong>{studioSubjects[record.subject].label} · {record.name}</strong><small>{record.goal || studioLevels[record.level].label}</small></span>
-            <ArrowRight size={16} />
-          </button>)}
+          {sessions.map(record => <div key={record.id} className="studio-library-item">
+            <div className="studio-library-row">
+              <button type="button" className="studio-saved" disabled={deleting === record.id} onClick={() => open(record)}>
+                <span><strong>{studioSubjects[record.subject].label} · {record.name}</strong><small>{record.goal || studioLevels[record.level].label}</small></span>
+                <ArrowRight size={16} />
+              </button>
+              <button type="button" className="studio-icon studio-delete-toggle" disabled={Boolean(deleting)}
+                aria-label={`Supprimer la session de ${record.name} en ${studioSubjects[record.subject].label}`}
+                aria-expanded={confirmDelete === record.id}
+                onClick={() => setConfirmDelete(confirmDelete === record.id ? null : record.id)}><Trash2 size={17} /></button>
+            </div>
+            {confirmDelete === record.id && <div className="studio-delete-confirm">
+              <p>Supprimer le tableau, les notes et l’historique de cette session de cet appareil ?</p>
+              <div>
+                <button className="studio-quiet" disabled={Boolean(deleting)} onClick={() => setConfirmDelete(null)}>Annuler</button>
+                <button className="studio-stop" disabled={Boolean(deleting)} onClick={() => void removeSession(record)}>{deleting ? 'Suppression…' : 'Supprimer'}</button>
+              </div>
+            </div>}
+          </div>)}
+          {libraryNotice && <p className="studio-library-notice" role="status">{libraryNotice}</p>}
         </section>
       </aside>
     </div>

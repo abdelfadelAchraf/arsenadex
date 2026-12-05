@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { AudioLines, BookOpen, Camera, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, Code2, Eraser, Focus, Hand, Home, Languages, Minus, MousePointer2, Pencil, Plus, RotateCcw, RotateCw, Shapes, Sparkles, Target, Upload, Users, VolumeX } from 'lucide-react';
+import { AudioLines, BookOpen, Camera, ChartNoAxesCombined, Check, ChevronDown, ChevronRight, Code2, Eraser, Focus, Hand, Home, Languages, Minus, MousePointer2, Pencil, Plus, RotateCcw, RotateCw, Sparkles, Target, Upload, Users, VolumeX } from 'lucide-react';
+import { BoardIQLogo } from './boardiq-logo';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { cropStrokes, dispatch, emptyBoard, type Board, type Command, type Element } from '@/domain/board';
 import { hint, type Language, type Lesson, type Mode } from '@/domain/lesson';
@@ -832,7 +833,7 @@ export function Workspace({ initialDemo, initialSubject, initialLanguage = 'en',
       </aside>;
 
   return <main className={`workspace${frenchFocus ? ' french-dashboard' : sharedTutor ? ' subject-workshop' : ''}`} lang={sharedTutor ? 'fr' : 'en'}>
-    <header className="workspace-header"><Link className="brand" href="/"><span className="brand-icon"><Shapes size={20} /></span>BoardIQ</Link>
+    <header className="workspace-header"><Link className="brand" href="/"><BoardIQLogo /></Link>
       <span className="header-divider" />
       {frenchFocus ? <>
         <div className="french-header-context"><span className="french-header-title">Atelier de français</span>

@@ -1,6 +1,7 @@
 import type { ClientEvent } from 'openai/resources/live/live';
 import { z } from 'zod';
-import { cueWords, sketchToolName, teachingSketchSchema, usableTeachingSketch, visibleSketch, type TeachingSketch, type TutorSketch } from '@/domain/tutor-sketch';
+import { cueWords, sketchToolName, usableTeachingSketch, visibleSketch, type TeachingSketch, type TutorSketch } from '@/domain/tutor-sketch';
+import { readStudioSketch, type ImageBrief } from '@/domain/studio-tutor';
 import type { Language, Mode } from '@/domain/lesson';
 import type { LiveSubject, TutorLevel } from '@/domain/subjects';
 import { verifyStep } from '@/domain/math';
@@ -12,6 +13,7 @@ type Effects = {
   caption: (text: string) => void;
   turn: (role: 'user' | 'assistant', text: string) => void;
   sketch: (id: string, sketch: TutorSketch, first: boolean) => boolean;
+  illustrate?: (brief: ImageBrief) => void;
   missedCues: (available: boolean) => void;
   canSketch: () => boolean;
   notice: (text: string) => void;
@@ -65,6 +67,8 @@ export function liveTutor(effects: Effects, context: LiveContext) {
   const peer = new RTCPeerConnection();
   const channel = peer.createDataChannel('oai-events');
   const audio = new Audio();
+  let remoteAudio: MediaStream | undefined;
+  let waitingForLearner = false;
   let startup: AbortController | undefined;
   let mic: MediaStream | undefined;
   let closing = false;
@@ -158,7 +162,7 @@ export function liveTutor(effects: Effects, context: LiveContext) {
         queueSketchReveal(active.shown + 1);
       }
       scheduleSketchFallback();
-    }, 1800);
+    }, active.shown === 0 ? 450 : 1800);
   }
 
   function followSpeech(delta: string, end: number) {
@@ -224,6 +228,22 @@ export function liveTutor(effects: Effects, context: LiveContext) {
     catch { if (!closing && !closed) effects.audioBlocked(true); }
   }
 
+  function stopForLearner() {
+    if (waitingForLearner) return;
+    waitingForLearner = true;
+    audio.pause();
+    audio.srcObject = null;
+    if (ready) send({ type: 'session.instructions.append', delegation_id: null,
+      content: 'L’apprenant vient de commencer à parler. Arrête ta réponse en cours, écoute sans répondre ni parler jusqu’à la fin de son intervention, puis réponds uniquement à sa demande la plus récente.' });
+  }
+
+  function resumeAfterLearner() {
+    if (!waitingForLearner) return;
+    audio.srcObject = remoteAudio ?? null;
+    waitingForLearner = false;
+    void playAudio();
+  }
+
   function handleBackend(raw: unknown) {
     const envelope = responseEvent.safeParse(raw);
     if (!envelope.success || !waiting || envelope.data.delegation_id !== waiting.id) return;
@@ -250,13 +270,12 @@ export function liveTutor(effects: Effects, context: LiveContext) {
     const task = waiting;
     task.continued = true;
     waiting.call = undefined;
-    try {
-      const parsed = teachingSketchSchema.safeParse(JSON.parse(call.arguments));
-      if (!task.cancelled && parsed.success && usableTeachingSketch(parsed.data) && sketches < 16 && effects.canSketch()) {
-        sketch = { plan: parsed.data, id: `live-sketch-${crypto.randomUUID()}`, offset: task.offset, text: '', matched: 0, shown: 0 };
-        sketches++;
-      }
-    } catch { /* The provider can send malformed arguments. */ }
+    const plan = readStudioSketch(call.arguments);
+    if (!task.cancelled && plan && usableTeachingSketch(plan) && sketches < 16 && effects.canSketch()) {
+      sketch = { plan, id: `live-sketch-${crypto.randomUUID()}`, offset: task.offset, text: '', matched: 0, shown: 0 };
+      sketches++;
+      if (plan.illustration) effects.illustrate?.(plan.illustration);
+    }
     const check = context.subject === 'math' ? sketch?.plan.verification : null;
     const verification = check ? verifyStep(check.before, check.after) : undefined;
     const note = sketch
@@ -267,7 +286,7 @@ export function liveTutor(effects: Effects, context: LiveContext) {
     const acknowledged = send({ type: 'response.item.create', item: {
       type: 'function_call_output', call_id: call.call_id, output: note,
     } });
-    if (!acknowledged || !send({ type: 'response.create' })) {
+    if (!acknowledged || (!task.cancelled && !send({ type: 'response.create' }))) {
       resetSketch();
       return;
     }
@@ -314,21 +333,21 @@ export function liveTutor(effects: Effects, context: LiveContext) {
       case 'session.input_transcript.delta':
       case 'session.output_transcript.delta': {
         const parsed = transcript.safeParse(event);
-        if (!parsed.success || !parsed.data.delta.trim()) break;
+        if (!parsed.success || !parsed.data.delta) break;
         const role = event.type === 'session.input_transcript.delta' ? 'user' : 'assistant';
+        // Transcript deltas from the response being interrupted can arrive after local
+        // playback has been detached. Never mistake that tail for the new answer.
+        if (role === 'assistant' && waitingForLearner && parsed.data.start_ms <= latestInputEnd) break;
         const drawingOffset = waiting?.offset ?? sketch?.offset;
         if (role === 'user') {
-          const words = cueWords(parsed.data.delta);
-          const acknowledgment = words.every(word => ['oui', 'ok', 'yes', 'mhm', 'hum', 'mm', 'uh'].includes(word));
-          if (!acknowledgment) {
-            // The Live model can delegate while the learner is still finishing the same question.
-            const gap = parsed.data.start_ms - latestInputEnd;
-            const explicitInterrupt = ['attends', 'attendez', 'stop', 'pause', 'wait'].includes(words[0] ?? '');
-            const newInputTurn = latestInputEnd === 0 || gap >= 1800 || Boolean(sketch?.matched && gap >= 900);
-            if (newInputTurn) inputTurnStart = parsed.data.start_ms;
-            latestInputEnd = Math.max(latestInputEnd, parsed.data.end_ms);
-            if ((newInputTurn || explicitInterrupt) && drawingOffset !== undefined && parsed.data.start_ms >= drawingOffset + 300) cancelSketch();
-          }
+          // Transcript deltas are the first user-speech signal exposed on this WebRTC channel.
+          const gap = parsed.data.start_ms - latestInputEnd;
+          const newInputTurn = latestInputEnd === 0 || gap >= 1800 || Boolean(sketch?.matched && gap >= 900);
+          if (parsed.data.delta.trim() && (transcriptTurn?.role === 'assistant' || (newInputTurn && drawingOffset !== undefined))) stopForLearner();
+          if (newInputTurn) inputTurnStart = parsed.data.start_ms;
+          latestInputEnd = Math.max(latestInputEnd, parsed.data.end_ms);
+          if (drawingOffset !== undefined && parsed.data.start_ms >= drawingOffset + 300) cancelSketch();
+          effects.state('listening');
         } else if (parsed.data.end_ms > transcriptEnd) {
           transcriptEnd = parsed.data.end_ms;
           followSpeech(parsed.data.delta, transcriptEnd);
@@ -336,6 +355,8 @@ export function liveTutor(effects: Effects, context: LiveContext) {
         if (transcriptTurn?.role !== role) flushTranscript();
         transcriptTurn = { role, text: ((transcriptTurn?.text ?? '') + parsed.data.delta).slice(-1800) };
         if (role === 'assistant') {
+          resumeAfterLearner();
+          scheduleSketchFallback();
           effects.caption(transcriptTurn.text.trim());
           effects.state('speaking');
           clearTimeout(missedTimer);
@@ -368,8 +389,11 @@ export function liveTutor(effects: Effects, context: LiveContext) {
   });
   peer.addEventListener('track', event => {
     if (closing || closed) return;
-    audio.srcObject = new MediaStream([event.track]);
-    void playAudio();
+    remoteAudio = new MediaStream([event.track]);
+    if (!waitingForLearner) {
+      audio.srcObject = remoteAudio;
+      void playAudio();
+    }
   });
 
   return {

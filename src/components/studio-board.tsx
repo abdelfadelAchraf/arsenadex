@@ -1,25 +1,29 @@
 'use client';
 
-import { ArrowLeft, AudioLines, BookOpen, History, ImagePlus, Mic, MicOff, Play, Settings2, Shapes, Square, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { ArrowLeft, AudioLines, BookOpen, History, ImagePlus, Keyboard, Mic, MicOff, Play, Send, Settings2, Square, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { dispatch, emptyBoard, type Board, type Command, type Element } from '@/domain/board';
 import { exampleCopy, exampleIds, exampleLesson, examples, type Example } from '@/domain/examples';
 import { lessonSchema } from '@/domain/lesson';
 import { verifyStep } from '@/domain/math';
-import { Whiteboard, type DrawingTool } from './board';
-import { FrenchBoardTools } from './french-board-tools';
+import { studioImageSchema, type ImageBrief } from '@/domain/studio-tutor';
+import { visibleSketch } from '@/domain/tutor-sketch';
+import { BoardIQLogo } from './boardiq-logo';
+import type { StudioBoardController } from './studio-excalidraw';
 import { liveTutor, type LiveTutorState } from './live-tutor';
 import { TutorMascot } from './tutor-mascot';
 import { saveStudio, studioLevels, studioSubjects, type StudioEntry, type StudioSession } from './studio-storage';
+import { readStudioReply } from './studio-text';
 
-const noop = () => {};
+const StudioExcalidraw = dynamic(() => import('./studio-excalidraw').then(module => module.StudioExcalidraw), { ssr: false });
 const statuses: Record<LiveTutorState, string> = {
   off: 'Prêt à discuter', connecting: 'Connexion…', listening: 'À votre écoute',
   drawing: 'Prépare le croquis…', speaking: 'En pleine explication', standby: 'En veille',
 };
 const entryLabels = { user: 'Vous', assistant: 'Tuteur BoardIQ', lesson: 'Support guidé', media: 'Image importée' };
 
-function historyEntry(role: StudioEntry['role'], text: string, extra: Pick<StudioEntry, 'visual' | 'media'> = {}): StudioEntry {
+function historyEntry(role: StudioEntry['role'], text: string, extra: Pick<StudioEntry, 'visual' | 'media' | 'scene'> = {}): StudioEntry {
   return { id: crypto.randomUUID(), at: Date.now(), role, text: text.slice(0, 2200), ...extra };
 }
 
@@ -52,16 +56,15 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
   const [session, setSession] = useState(initial);
   const current = useRef(initial);
   const canvas = useRef<HTMLDivElement>(null);
+  const boardController = useRef<StudioBoardController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const textInput = useRef<HTMLInputElement>(null);
   const audioSession = useRef<ReturnType<typeof liveTutor> | null>(null);
   const activeSketch = useRef<{ id: string; entry?: string } | null>(null);
   const uploads = useRef<AbortController | null>(null);
+  const textRequest = useRef<AbortController | null>(null);
+  const imageRequest = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const undo = useRef<Board[]>([]);
-  const redo = useRef<Board[]>([]);
-  const [tool, setTool] = useState<DrawingTool>('pen');
-  const [selected, setSelected] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(1);
   const [panel, setPanel] = useState<'history' | 'settings' | 'materials' | null>(null);
   const [query, setQuery] = useState('');
   const [review, setReview] = useState<string | null>(null);
@@ -72,14 +75,32 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
   const [caption, setCaption] = useState('');
   const [notice, setNotice] = useState('');
   const [importing, setImporting] = useState(false);
+  const [textOpen, setTextOpen] = useState(false);
+  const [textDraft, setTextDraft] = useState('');
+  const [textReply, setTextReply] = useState('');
+  const [textPending, setTextPending] = useState(false);
+  const [illustrating, setIllustrating] = useState(false);
   const mode = session.mode;
-  const [draftNote, setDraftNote] = useState('');
-  const [noteOpen, setNoteOpen] = useState(false);
   const [mathStep, setMathStep] = useState('');
   const [mathFeedback, setMathFeedback] = useState('');
   const reviewed = session.history.find(entry => entry.id === review);
+  const isReviewing = useRef(false);
+  isReviewing.current = Boolean(reviewed);
   const media = session.history.flatMap(entry => entry.media ? [entry.media] : []);
   const guide = session.demo ? guidedBoard(session.demo, session.step) : null;
+  const latestMedia = media.at(-1);
+
+  useEffect(() => { if (textOpen && !reviewed) textInput.current?.focus(); }, [textOpen, reviewed]);
+
+  const setBoardController = useCallback((controller: StudioBoardController | null) => { boardController.current = controller; }, []);
+  const persistScene = useCallback((scene: string) => {
+    if (reviewed || scene === current.current.scene) return;
+    current.current = { ...current.current, scene, updated: Date.now() };
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      void saveStudio(current.current).catch(() => setNotice('La sauvegarde locale a échoué. Vérifiez l’espace disponible.'));
+    }, 260);
+  }, [reviewed]);
 
   function update(change: (previous: StudioSession) => StudioSession) {
     const next = { ...change(current.current), updated: Date.now() };
@@ -99,10 +120,98 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
     const previous = current.current.board;
     const board = dispatch(previous, command, actor);
     if (board === previous) return false;
-    undo.current = [...undo.current.slice(-44), previous];
-    redo.current = [];
     update(record => ({ ...record, board }));
     return true;
+  }
+
+  async function illustrate(brief: ImageBrief) {
+    if (imageRequest.current || isReviewing.current) return;
+    if (current.current.history.filter(entry => entry.media?.generated).length >= 8) {
+      setNotice('Cette session contient déjà huit illustrations générées.');
+      return;
+    }
+    const controller = new AbortController();
+    imageRequest.current = controller;
+    setIllustrating(true);
+    try {
+      const response = await fetch('/api/studio-image', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal, body: JSON.stringify(brief),
+      });
+      const data = await response.json().catch(() => null);
+      if (controller.signal.aborted || isReviewing.current) return;
+      const image = studioImageSchema.safeParse(data?.image);
+      if (!response.ok || !image.success) {
+        setNotice(typeof data?.error === 'string' ? data.error : 'L’illustration est indisponible.');
+        return;
+      }
+      const boardId = boardController.current?.insertImage(brief.title, image.data);
+      append(historyEntry('media', brief.title, { media: { name: brief.title, image: image.data, generated: true, boardId } }));
+    } catch {
+      if (!controller.signal.aborted) setNotice('L’illustration est indisponible. Vous pouvez poursuivre avec le tuteur.');
+    } finally {
+      if (imageRequest.current === controller) {
+        imageRequest.current = null;
+        setIllustrating(false);
+      }
+    }
+  }
+
+  async function sendText(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const question = textDraft.trim();
+    if (!question || textRequest.current || isReviewing.current) return;
+    const record = current.current;
+    const lastTurns = record.history.filter(entry => entry.role === 'user' || entry.role === 'assistant').slice(-10);
+    const controller = new AbortController();
+    textRequest.current = controller;
+    setTextDraft('');
+    setTextReply('');
+    setCaption('');
+    setNotice('');
+    setTextPending(true);
+    append(historyEntry('user', question));
+    let reply = '';
+    let sketchId: string | undefined;
+    try {
+      await readStudioReply({
+        question, subject: record.subject, level: record.level, mode: record.mode,
+        context: [record.goal, record.reference].filter(Boolean).join('\n').slice(0, 600),
+        history: lastTurns.map(entry => ({ role: entry.role, text: entry.text.slice(0, 1000) })),
+      }, controller.signal, event => {
+        if (controller.signal.aborted) return;
+        if (event.type === 'text') {
+          reply = (reply + event.delta).slice(0, 2200);
+          setTextReply(reply);
+        }
+        if (event.type === 'sketch') {
+          const id = `text-sketch-${crypto.randomUUID()}`;
+          const sketch = visibleSketch(event.plan, event.plan.steps.length);
+          if (apply({ type: 'add', elements: [{ id, owner: 'tutor', kind: 'sketch', sketch }] }, 'tutor')) {
+            sketchId = id;
+            boardController.current?.insertSketch(id, sketch, true);
+          }
+          if (event.plan.illustration) void illustrate(event.plan.illustration);
+        }
+      });
+      if (!controller.signal.aborted) {
+        audioSession.current?.updateContext(`Dernier échange écrit (données) : ${JSON.stringify({ question: question.slice(0, 220), reply: reply.slice(0, 360) })}`);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (!reply) setTextDraft(existing => existing || question);
+        setNotice(error instanceof Error ? error.message : 'Le tuteur écrit est indisponible.');
+      }
+    } finally {
+      if (textRequest.current === controller) {
+        if (!controller.signal.aborted && (reply.trim() || sketchId)) append(historyEntry('assistant', reply.trim() || 'Croquis de la discussion', {
+          visual: sketchId ? visualOf(current.current.board, sketchId) : undefined,
+          scene: sketchId ? boardController.current?.snapshot(sketchId) : undefined,
+        }));
+        textRequest.current = null;
+        setTextPending(false);
+      }
+    }
   }
 
   function endLive() {
@@ -111,7 +220,7 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
     const orphan = activeSketch.current;
     if (orphan && !orphan.entry) {
       const visual = visualOf(current.current.board, orphan.id);
-      if (visual.elements.length) append(historyEntry('assistant', 'Croquis de la discussion', { visual }));
+      if (visual.elements.length) append(historyEntry('assistant', 'Croquis de la discussion', { visual, scene: boardController.current?.snapshot() }));
     }
     audioSession.current = null;
     live?.close();
@@ -143,26 +252,33 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
     try {
       live = liveTutor({
         state: next => { if (audioSession.current === live) setState(next); },
-        caption: text => { if (audioSession.current === live) setCaption(text); },
+        caption: text => {
+          if (audioSession.current !== live) return;
+          if (!textRequest.current) setTextReply('');
+          setCaption(text);
+        },
         turn: (role, text) => {
           if (audioSession.current !== live) return;
           const sketch = activeSketch.current;
           const visual = role === 'assistant' && sketch && !sketch.entry ? visualOf(current.current.board, sketch.id) : undefined;
-          const entry = historyEntry(role, text, { visual: visual?.elements.length ? visual : undefined });
+          const entry = historyEntry(role, text, { visual: visual?.elements.length ? visual : undefined, scene: role === 'assistant' && sketch ? boardController.current?.snapshot(sketch.id) : undefined });
           if (sketch && entry.visual) sketch.entry = entry.id;
           append(entry);
+          if (role === 'user') activeSketch.current = null;
         },
-        canSketch: () => audioSession.current === live && current.current.board.elements.length < 240,
+        illustrate: brief => { if (audioSession.current === live) void illustrate(brief); },
+        canSketch: () => audioSession.current === live && Boolean(boardController.current) && current.current.board.elements.length < 240,
         sketch: (id, sketch, first) => {
           if (audioSession.current !== live) return false;
           const saved = first
             ? apply({ type: 'add', elements: [{ id, owner: 'tutor', kind: 'sketch', sketch }] }, 'tutor')
             : apply({ type: 'update-sketch', id, sketch }, 'tutor');
           if (saved && first) activeSketch.current = { id };
+          if (saved) boardController.current?.insertSketch(id, sketch, first);
           const linked = activeSketch.current?.id === id ? activeSketch.current.entry : undefined;
           if (saved && linked) {
             update(previous => ({ ...previous, history: previous.history.map(entry => entry.id === linked
-              ? { ...entry, visual: visualOf(previous.board, id) } : entry) }));
+              ? { ...entry, visual: visualOf(previous.board, id), scene: boardController.current?.snapshot(id) } : entry) }));
           }
           return saved;
         },
@@ -195,18 +311,25 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
     }
     const result = dispatch(board, { type: 'add', elements: next.elements }, 'tutor');
     if (result === board) { setNotice('Le tableau est plein. Ouvrez une nouvelle session pour poursuivre.'); return; }
-    undo.current = [...undo.current.slice(-44), current.current.board];
-    redo.current = [];
-    const entry = historyEntry('lesson', next.segment.explanation, { visual: visualOf(result) });
-    update(previous => ({ ...previous, board: result, demo, step, reference: next.lesson.problem, history: [...previous.history, entry].slice(-180) }));
+    boardController.current?.insertLegacy(next.elements);
+    const scene = boardController.current?.snapshot();
+    const entry = historyEntry('lesson', next.segment.explanation, { visual: visualOf(result), scene });
+    update(previous => ({ ...previous, board: result, scene: scene ?? previous.scene, demo, step, reference: next.lesson.problem, history: [...previous.history, entry].slice(-180) }));
     if (audioSession.current) audioSession.current.narrate(`Exercice : ${next.lesson.problem}`, next.segment.explanation);
-    else setCaption(next.segment.explanation);
+    else {
+      setTextReply('');
+      setCaption(next.segment.explanation);
+    }
     setPanel(null);
   }
 
   useEffect(() => {
     if (initial.demo && current.current.board.elements.length === 0 && current.current.history.length === 0) showGuide(initial.demo);
-    const persist = () => { void saveStudio(current.current).catch(() => {}); };
+    const persist = () => {
+      const scene = isReviewing.current ? '' : boardController.current?.snapshot();
+      if (scene) current.current = { ...current.current, scene, updated: Date.now() };
+      void saveStudio(current.current).catch(() => {});
+    };
     window.addEventListener('pagehide', persist);
     return () => {
       const live = audioSession.current;
@@ -215,6 +338,10 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
       audioSession.current = null;
       live?.close();
       uploads.current?.abort();
+      textRequest.current?.abort();
+      imageRequest.current?.abort();
+      textRequest.current = null;
+      imageRequest.current = null;
       window.removeEventListener('pagehide', persist);
       persist();
     };
@@ -230,7 +357,7 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
       setNotice('Choisissez une image PNG, JPEG ou WebP de 3 Mo maximum.');
       return;
     }
-    if (media.length >= 4) { setNotice('Cette session contient déjà quatre images.'); return; }
+    if (media.filter(item => !item.generated).length >= 4) { setNotice('Cette session contient déjà quatre images importées.'); return; }
     setImporting(true);
     setNotice('');
     const controller = new AbortController();
@@ -262,31 +389,16 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
     }
   }
 
-  function restoreBoard(from: Board[], to: Board[]) {
-    const prior = from.pop();
-    if (!prior) return;
-    audioSession.current?.cancelSketch();
-    const currentBoard = current.current.board;
-    to.push(currentBoard);
-    setSelected(null);
-    update(record => ({ ...record, board: { ...prior, revision: currentBoard.revision + 1, studentRevision: currentBoard.studentRevision + 1 } }));
-  }
-
-  function addNote(event: FormEvent) {
-    event.preventDefault();
-    const text = draftNote.trim();
-    if (!text) return;
-    const count = current.current.board.elements.filter(element => element.owner === 'student' && element.kind === 'text').length;
-    if (apply({ type: 'add', elements: [{ id: crypto.randomUUID(), owner: 'student', kind: 'text', text, position: { x: 45, y: 448 + count % 3 * 48 } }] }, 'student')) {
-      setDraftNote('');
-      setNoteOpen(false);
-    }
-  }
-
   async function exit() {
     endLive();
+    textRequest.current?.abort();
+    imageRequest.current?.abort();
     clearTimeout(timer.current);
     try {
+      if (!reviewed) {
+        const scene = boardController.current?.snapshot();
+        if (scene) current.current = { ...current.current, scene, updated: Date.now() };
+      }
       await saveStudio(current.current);
       if (document.fullscreenElement === canvas.current) await document.exitFullscreen();
       onExit();
@@ -296,11 +408,14 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
 
   const status = state === 'listening' && muted ? 'Micro coupé' : statuses[state];
   const latestReply = session.history.findLast(entry => entry.role === 'assistant' || entry.role === 'lesson');
+  const captionText = reviewed?.text || (textPending ? textReply : (textOpen ? textReply || caption : caption || textReply) || latestReply?.text);
   const drawing = reviewed?.visual ?? session.board;
+  const visibleScene = reviewed?.scene ?? (reviewed ? '' : session.scene);
   const visibleHistory = session.history.filter(entry => entry.text.toLocaleLowerCase('fr').includes(query.trim().toLocaleLowerCase('fr'))).reverse();
-  return <div className="studio-room" ref={canvas}>
+  return <div className={`studio-room${textOpen && !reviewed ? ' studio-room-with-text' : ''}`} ref={canvas}>
     <header className="studio-room-header">
       <button className="studio-icon" type="button" onClick={() => void exit()} title="Mes sessions" aria-label="Retour à mes sessions"><ArrowLeft size={20} /></button>
+      <BoardIQLogo symbol />
       <div className="studio-room-title"><strong>{studioSubjects[session.subject].label}</strong><span>{session.name} · {studioLevels[session.level].label}</span></div>
       <div className="studio-room-header-actions">
         <button className="studio-icon" type="button" title="Supports" aria-label="Supports du cours" aria-pressed={panel === 'materials'} onClick={() => setPanel(panel === 'materials' ? null : 'materials')}><BookOpen size={19} /></button>
@@ -309,26 +424,15 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
       </div>
     </header>
     <main className="studio-stage" aria-label="Atelier BoardIQ">
-      {!reviewed && <FrenchBoardTools boardRef={canvas} tool={tool} onTool={setTool} onNote={() => setNoteOpen(value => !value)}
-        canUndo={undo.current.length > 0} canRedo={redo.current.length > 0} onUndo={() => restoreBoard(undo.current, redo.current)}
-        onRedo={() => restoreBoard(redo.current, undo.current)} zoom={zoom} onZoom={setZoom} />}
       <div className="studio-drawing" id="studio-drawing">
-        <Whiteboard key={reviewed?.id ?? 'live'} board={drawing} french fitViewport tool={reviewed ? 'pointer' : tool} selected={reviewed ? null : selected} zoom={reviewed ? 1 : zoom}
-          onDraw={element => { if (!reviewed) apply({ type: 'add', elements: [element] }, 'student'); }}
-          onSelect={reviewed ? noop : setSelected} onEditStart={noop}
-          onErase={id => { if (!reviewed) apply({ type: 'erase', id }, 'student'); }} />
-        {!drawing.elements.length && !reviewed && <div className="studio-blank"><Shapes size={28} /><strong>Votre tableau est prêt.</strong><span>Essayez « {studioSubjects[session.subject].example} »</span></div>}
+        <StudioExcalidraw key={reviewed?.id ?? session.id} scene={visibleScene} legacyBoard={drawing} readOnly={Boolean(reviewed)} onChange={persistScene} onController={setBoardController} />
         {reviewed && <div className="studio-review-banner"><span>Tableau de l’explication</span><button className="studio-quiet" type="button" onClick={() => setReview(null)}>Revenir au tableau actuel</button></div>}
       </div>
-      {!reviewed && !panel && media.length > 0 && <button className="studio-media-preview" type="button" onClick={() => {
-        setQuery(media.at(-1)?.name ?? '');
+      {!reviewed && !panel && latestMedia && <button className="studio-media-preview" type="button" onClick={() => {
+        if (latestMedia.boardId && boardController.current?.focusImage(latestMedia.boardId)) return;
+        setQuery(latestMedia.name);
         setPanel('history');
-      }}><img src={media.at(-1)?.image} alt="" /><span>Voir le support</span></button>}
-      {noteOpen && <form className="studio-board-note" onSubmit={addNote}>
-        <label htmlFor="studio-board-note">Texte sur le tableau</label>
-        <input id="studio-board-note" autoFocus maxLength={120} value={draftNote} onChange={event => setDraftNote(event.target.value)} />
-        <button className="studio-quiet" type="submit" disabled={!draftNote.trim()}>Ajouter</button>
-      </form>}
+      }}><img src={latestMedia.image} alt="" /><span>{latestMedia.generated ? 'Voir l’illustration' : 'Voir le support'}</span></button>}
       {session.subject === 'math' && mode === 'solve' && guide?.lesson.equation && !reviewed && <form className="studio-math-check" onSubmit={event => {
         event.preventDefault();
         const result = verifyStep(guide.lesson.equation!, mathStep.trim());
@@ -348,10 +452,23 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
             placeholder="Rechercher…" value={query} onChange={event => setQuery(event.target.value)} />}
           {query && !visibleHistory.length && <p>Aucune entrée correspondante.</p>}
           {visibleHistory.map(entry => <article key={entry.id} className="studio-history-entry" data-role={entry.role}>
-            <div><strong>{entryLabels[entry.role]}</strong><time dateTime={new Date(entry.at).toISOString()}>{new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' }).format(entry.at)}</time></div>
+            <div><strong>{entry.media?.generated ? 'Illustration du tuteur' : entryLabels[entry.role]}</strong><time dateTime={new Date(entry.at).toISOString()}>{new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' }).format(entry.at)}</time></div>
             <p>{entry.text}</p>
             {entry.media && <img src={entry.media.image} alt={entry.media.name} loading="lazy" />}
-            {entry.visual && <button className="studio-quiet" onClick={() => { endLive(); setNoteOpen(false); setReview(entry.id); setPanel(null); }}>Voir le tableau de cette étape</button>}
+            {!reviewed && entry.media?.boardId && <button className="studio-quiet" onClick={() => {
+              const id = entry.media?.boardId;
+              if (id && boardController.current?.focusImage(id)) setPanel(null);
+              else setNotice('Cette illustration est conservée dans l’historique.');
+            }}>Voir l’illustration sur le tableau</button>}
+            {(entry.scene || entry.visual) && <button className="studio-quiet" onClick={() => {
+              const scene = boardController.current?.snapshot();
+              if (scene) update(previous => ({ ...previous, scene }));
+              endLive();
+              textRequest.current?.abort();
+              imageRequest.current?.abort();
+              setReview(entry.id);
+              setPanel(null);
+            }}>Voir le tableau de cette étape</button>}
           </article>)}
         </>}
         {panel === 'settings' && <>
@@ -382,18 +499,28 @@ export function StudioBoard({ initial, onExit }: { initial: StudioSession; onExi
     </main>
     <input ref={fileInput} className="visually-hidden" type="file" aria-label="Importer un support" accept="image/png,image/jpeg,image/webp" onChange={event => void upload(event)} />
     <footer className="studio-live-region">
-      {(reviewed || caption || latestReply) && <div className="studio-caption"><p>{reviewed?.text || caption || latestReply?.text}</p></div>}
+      {captionText && <div className="studio-caption"><p>{captionText}</p></div>}
       {notice && <p role="status" className="studio-notice">{notice}</p>}
       <div className="studio-live-dock">
         <TutorMascot pose={state === 'drawing' ? 'drawing' : state === 'speaking' ? 'explaining' : state === 'listening' ? 'listening' : 'welcome'} />
-        <span role="status" className="studio-live-status"><strong>Tuteur BoardIQ</strong><small>{reviewed ? 'Vous consultez l’historique' : status}</small></span>
+        <span role="status" className="studio-live-status"><strong>Tuteur BoardIQ</strong><small>{reviewed ? 'Vous consultez l’historique' : textPending ? 'Réponse écrite en cours…' : illustrating ? 'Création d’une illustration…' : status}</small></span>
         {!reviewed && state === 'off' && <button type="button" className="studio-primary" disabled={importing} onClick={startLive}><AudioLines size={19} /> Démarrer le direct</button>}
         {!reviewed && state !== 'off' && <div className="studio-live-actions">
           {state !== 'connecting' && <button className="studio-icon" aria-pressed={muted} title={muted ? 'Réactiver le micro' : 'Couper le micro'} aria-label={muted ? 'Réactiver le micro' : 'Couper le micro'}
             onClick={() => { if (audioSession.current) setMuted(audioSession.current.mute()); }}>{muted ? <MicOff size={18} /> : <Mic size={18} />}</button>}
           <button className="studio-stop" onClick={endLive}><Square size={15} />{state === 'connecting' ? 'Annuler' : 'Terminer'}</button>
         </div>}
+        {!reviewed && <button type="button" className="studio-quiet studio-text-toggle" aria-expanded={textOpen} aria-controls="studio-text"
+          onClick={() => setTextOpen(value => !value)}><Keyboard size={19} aria-hidden="true" /> Texte</button>}
       </div>
+      {!reviewed && <form className="studio-text" id="studio-text" hidden={!textOpen} onSubmit={event => void sendText(event)}>
+        <label className="visually-hidden" htmlFor="studio-text-question">Votre message au tuteur</label>
+        <input ref={textInput} id="studio-text-question" type="text" maxLength={1200} placeholder="Écrivez votre question…" value={textDraft}
+          onChange={event => setTextDraft(event.target.value)} />
+        {textPending
+          ? <button className="studio-quiet" type="button" onClick={() => textRequest.current?.abort()}><Square size={15} /> Arrêter</button>
+          : <button className="studio-primary" type="submit" disabled={!textDraft.trim()}><Send size={17} /> Envoyer</button>}
+      </form>}
       {audioBlocked && <button className="studio-quiet" onClick={() => void audioSession.current?.playAudio()}><Play size={16} />Activer le son</button>}
       {missed && <button className="studio-quiet" onClick={() => {
         audioSession.current?.showFullSketch();

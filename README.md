@@ -21,7 +21,9 @@ On a machine without a pnpm executable, run `npm exec --yes --package=pnpm@12.25
 
 For live AI, set `OPENAI_API_KEY` in an ignored `.env.local` file and restart. `OPENAI_MODEL` defaults to `gpt-6-luna`. BoardIQ keeps keys server-side and validates generated lessons and drawings.
 
-Open `/learn`, enter a name, then choose **Français**, **Maths**, or **Code** and a level. Add an optional learning goal and open the board. Select **Démarrer le direct** in the center of the bottom dock. GPT-Live 1.1 narrates while the board reveals the matching drawing steps. `OPENAI_LIVE_SKETCH_MODEL` selects the delegated model and defaults to `gpt-6-luna`. Sessions, notes, transcripts, sketches and imported supports are saved in the current browser. See the [live voice guide](docs/11-realtime-voice.md).
+Open `/learn`, enter a name, then choose **Français**, **Maths**, or **Code** and a level. Add an optional learning goal and open the board. **Démarrer le direct** starts the voice tutor. **Texte** opens a text composer with streamed replies and works without microphone access. A teaching sketch can accompany either kind of reply. The tutor can also request an original illustration, which appears on the board and in the session history after generation.
+
+`OPENAI_LIVE_SKETCH_MODEL` selects the delegated voice model and defaults to `gpt-6-luna`. `OPENAI_STUDIO_IMAGE_MODEL` defaults to `gpt-image-2.6-flare` and uses the same server-side key. Sessions, notes, transcripts, sketches and images are saved in the current browser. Use the trash button in **Mes sessions** to delete a saved session from that device. See the [live voice guide](docs/11-realtime-voice.md).
 
 ## Verification
 

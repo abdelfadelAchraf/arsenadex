@@ -1,10 +1,16 @@
 :root {
+  --boardiq-green: #0f5d4a;
+  --boardiq-purple: #6c3bf4;
+  --boardiq-mint: #e6f4ec;
+  --boardiq-cream: #fafaf5;
+  --boardiq-dark: #192d24;
+  --boardiq-accent-mint: #a3c8b9;
   --ink: #20352d;
   --muted: #52645a;
   --line: #dce4d9;
   --ground: #f6f6ee;
   --panel: #fffefa;
-  --blue: #286450;
+  --blue: var(--boardiq-green);
   --edge: #eaf1e8;
   --radius: 20px;
   color: var(--ink);
@@ -107,14 +113,17 @@ label {
   white-space: nowrap;
 }
 
-.brand-icon {
+.boardiq-logo {
+  display: block;
+  width: clamp(112px, 18vw, 160px);
+  height: auto;
+}
+
+.boardiq-symbol {
+  display: block;
+  flex: none;
   width: 36px;
   height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  color: white;
-  background: #2945d3;
 }
 
 .button {
@@ -896,7 +905,6 @@ label {
   font-weight: 700;
 }
 
-.brand-icon { background: var(--blue); }
 .primary:not(:disabled):hover { background: #184d3b; }
 .eyebrow { color: #3f6456; }
 .secondary { border-color: #ccd8cb; background: var(--panel); }

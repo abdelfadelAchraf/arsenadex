@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import '@excalidraw/excalidraw/index.css';
 import 'katex/dist/katex.min.css';
 import './styles.css';
 import './voice-styles.css';
